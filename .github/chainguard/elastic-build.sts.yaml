@@ -1,0 +1,4 @@
+issuer: https://accounts.google.com
+subject_pattern: (115699173209640996379|117548425796266653576|113084057028051817612)
+permissions:
+  contents: read
