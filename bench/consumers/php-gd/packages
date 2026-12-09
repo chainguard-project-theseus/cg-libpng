@@ -1,0 +1,4 @@
+php-8.5
+php-8.5-gd
+# makes the inputs (imagemagick/inputs.sh)
+imagemagick-7

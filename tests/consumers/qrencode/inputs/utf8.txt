@@ -1,0 +1,1 @@
+cg-libpng writes the same bytes as libpng: été, 日本語, привет

@@ -1,0 +1,19 @@
+# Consumers' own test suites
+
+A consumer here runs the PNG tests of a project's own test suite, built from the release Wolfi ships, on cg-libpng and on Wolfi's libpng, and must give the same results. It is a consumer as in `tests/consumers/` (`tests/consumers/README.md`): a directory with a `run.sh` that sources `ci/lib.sh` and `tests/consumers/common/workload.sh`, an `oracle-call` file, the fence, the three runs and `expected-failures`. What differs is where its programs come from: the oracle call fetches the release and builds it in the work directory, and the fenced call runs what it built.
+
+`ci/consumers.sh` runs this tree when `CONSUMERS_DIR` names it: `CONSUMERS_DIR=tests/consumer-suites sh ci/consumers.sh [name|all]`, or `make run CMD='CONSUMERS_DIR=tests/consumer-suites sh ci/consumers.sh all'`. A consumer's work directory is `consumer-suites/<name>` under the target directory, so a name may also be one of `tests/consumers/`. The fetches and the builds take network access and time, so these consumers are not part of the `consumers` check that every pull request runs. The check definitions run them in `consumers-upstream`, on request (the label `ci/run:consumers-upstream`), and in `consumers-upstream-nightly`, daily on main, on x86_64 and aarch64, with the hosts of their sources in the egress.
+
+## A suite
+
+The oracle call fetches the release with `pinned_download URL SHA256 FILE` (`ci/lib.sh`), which keeps a file only once its SHA-256 is the pinned one, unpacks it in `$CONSUMER_WORK` and builds the tests there against Wolfi's `libpng-dev`. Each input is the source file of one test (`input_dir` is the built tree's test directory, `input_ext` its extension), and `work` runs the test built from it, through `cmd`, so its output and status are what the runs compare. `elves` names the library the build made that links `libpng16.so.16`. A suite sets `all_must_pass=yes`: every test must pass in the oracle runs, on Wolfi's libpng, so a test that was not built (exit 127) or fails on both libraries fails the consumer instead of comparing equal, and on cg-libpng a test must give the same result.
+
+| Consumer | Release | Tests | libpng functions imported | Status |
+|---|---|---|---|---|
+| `libgd` | libgd 2.3.3 (Wolfi's gd 2.3.3), `libgd-2.3.3.tar.gz` | the 11 tests of `tests/png/`, built with libgd's `configure` (GD image support on, no other image library) and run from `tests/` as `make check` runs them | 33 | Pass |
+| `php-gd` | PHP 8.5.13 (Wolfi's php-8.5 8.5.13), `php-8.5.13.tar.gz` | the 10 PNG-named tests of `ext/gd/tests/`, through `run-tests.php`, on a php-cli built with `--disable-all --enable-gd --with-jpeg --with-xpm` (the libgd bundled in ext/gd, as Wolfi's php uses; jpeg and xpm so that `jpeg2png` and `xpm2png` run); the result line of each is what the runs compare, and a test that is skipped fails unless the suite names it in `skips` (none) | 35 | Pass |
+| `cairo` | cairo 1.18.6 (Wolfi's cairo 1.18.6), `cairo-1.18.6.tar.xz` | the 6 tests of `test/` that read or write PNG (`create-from-png`, `create-from-png-16bit`, `create-from-png-stream`, `create-from-broken-png-stream`, `png`, `record-write-png`), on the image backend, built with cairo's meson build (`-Dtests=auto`, no X11, XCB or GLib); the test binary loads the libcairo it built (its RPATH), and the runs compare its whole output | 33 | Pass |
+
+## Adding a suite
+
+Add a directory `tests/consumer-suites/<name>/` with an empty `oracle-call` and a `run.sh` as above: the release's URL and SHA-256 (the release Wolfi's package builds, at the version the development environment pins), the build, `input_dir` and `input_ext`, `elves` and `work`. Add the hosts the fetch reaches, redirects included, to both checks' egress in their definition, which needs a maintainer, and measure both checks' time against their timeout.

@@ -1,0 +1,22 @@
+# A clippy.toml in a crate replaces the workspace one, so the workspace
+# settings are repeated here.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+check-private-items = true
+
+# The core allocates nothing (design 5.5, stage 4): the fence serves every
+# allocation through the application's hooks, so the core works on slices the
+# fence gives it and on the stack. Tests may allocate.
+disallowed-types = [
+    { path = "std::vec::Vec", reason = "the core allocates nothing (design 5.5)" },
+    { path = "std::boxed::Box", reason = "the core allocates nothing (design 5.5)" },
+    { path = "std::string::String", reason = "the core allocates nothing (design 5.5)" },
+    { path = "std::ffi::CString", reason = "the core allocates nothing (design 5.5)" },
+    { path = "std::rc::Rc", reason = "the core allocates nothing (design 5.5)" },
+    { path = "std::sync::Arc", reason = "the core allocates nothing (design 5.5)" },
+]
+disallowed-macros = [
+    { path = "std::vec", reason = "the core allocates nothing (design 5.5)" },
+    { path = "std::format", reason = "the core allocates nothing (design 5.5)" },
+]

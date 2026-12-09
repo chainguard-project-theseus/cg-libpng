@@ -1,0 +1,27 @@
+# Survivors of ci/mutate-memory.sh: frees that no test can show missing, and
+# why they cannot leak. Format: <file> #<occurrence> <statement>
+#
+# Lines can only be removed. A listed free that is now tested is stale.
+
+# png_cache_unknown_chunk frees the slot first, as upstream does. The next
+# line, fresh_slot, frees it again whenever there is a block to make; when
+# there is not (an empty chunk), the stale block waits for the next fresh_slot
+# or the destroy, which free it. Every handler frees the slot on its way out.
+handlers.rs #1 unsafe { free_slot(png_ptr, Slot::Unknown) };
+
+# png_text_compress frees the pieces of an earlier chunk first. write_deflated
+# frees them as soon as each chunk is written, so none are left unless an
+# error left them, and the destroy frees those.
+wout.rs #1 unsafe { free_pieces(png_ptr) };
+
+# write_deflated frees the pieces before it raises the compression error; the
+# destroy frees them when the application does not.
+write.rs #1 unsafe { free_pieces(png_ptr) };
+
+# The same before "length exceeds PNG maximum", which needs a chunk of 2 GiB
+# or more, past what a test can write.
+write.rs #2 unsafe { free_pieces(png_ptr) };
+
+# end_streams ends the read and write zlib streams before the struct is dropped, so their frees run outside guard, where a free hook may raise. The Drop of each stream ends it too, for one that never saw end_streams. Either one alone frees the memory, so leaving one out leaks nothing. What the explicit call adds is that a raise from the free hook does not cross guard's catch frame; Rust does not promise that a jump across the catch frame is sound. The read stream's explicit call is held by end_streams_frees_zlib_memory_through_the_hooks_while_the_struct_lives (mem_family.rs), which checks the pool right after end_streams on a read struct, and the write stream's by end_streams_frees_a_write_struct_s_zlib_memory_through_the_hooks. The two Drop entries below are ones no test can tell from the explicit call.
+zlib.rs #1 self.end();
+zlib.rs #3 self.end();

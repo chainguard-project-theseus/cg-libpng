@@ -1,0 +1,70 @@
+# cg-libpng workspace.
+
+[workspace]
+resolver = "3"
+members = [
+    "crates/cg-libpng-core",
+    "crates/cg-libpng-capi",
+]
+
+[workspace.package]
+edition = "2024"
+# The msrv: the msrv check builds with it (.chainguard/ci/test.yaml). It
+# is no newer than rust-1.99's release and moves, with that check's
+# package, only through the msrv entry of .chainguard/deps.yaml.
+rust-version = "1.99"
+license = "Apache-2.0"         # the SPDX expression; LICENSE holds its text
+
+[workspace.dependencies]
+# Verus specifications and proofs (verus/README.md). Ghost code is erased
+# from ordinary builds; without default features vstd needs neither std
+# nor alloc. The Verus release (.chainguard/ci/verus.yaml) must match this
+# version exactly.
+vstd = { version = "=0.0.0-2026-11-01-0251", default-features = false }
+
+# --------------------------------------------------------------------------
+# Zone S: unsafe code is an error on every target (lib, bins, tests, benches,
+# examples, build.rs) of every crate, each of which sets `[lints] workspace =
+# true`. Deny, not forbid, so that cg-libpng-capi can allow it with
+# #![allow(unsafe_code)]; ci/lint-unsafe.sh fails any other crate that allows
+# it.
+# --------------------------------------------------------------------------
+[workspace.lints.rust]
+unsafe_code = "deny"
+# verus_keep_ghost is set by Verus's build (the Verus pair at a verified
+# crate's root, ci/lint-unsafe.sh) and kani by Kani's: cfgs cargo does not
+# know, so without them every build warns, and clippy -D warnings fails.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(verus_keep_ghost)", "cfg(kani)"] }
+unused_must_use = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+# --------------------------------------------------------------------------
+# Clippy lint policy: explicit list over broad groups.
+#
+# deny  = hard errors, CI must not pass with these.
+# warn  = flagged in CI, fix before merge.
+# --------------------------------------------------------------------------
+[workspace.lints.clippy]
+undocumented_unsafe_blocks    = "deny"
+missing_safety_doc            = "deny"
+unnecessary_safety_doc        = "deny"
+multiple_unsafe_ops_per_block = "deny"
+dbg_macro                     = "deny"
+cast_possible_truncation      = "warn"
+cast_possible_wrap            = "warn"
+cast_sign_loss                = "warn"
+panic                         = "warn"
+unwrap_used                   = "warn"
+expect_used                   = "warn"
+todo                          = "warn"
+
+# --------------------------------------------------------------------------
+# Release profile: hardened for production use.
+# --------------------------------------------------------------------------
+[profile.release]
+overflow-checks  = true
+debug-assertions = false
+lto              = "fat"
+codegen-units    = 1
+debug            = "line-tables-only"
+panic            = "unwind"

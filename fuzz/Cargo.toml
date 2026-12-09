@@ -1,0 +1,24 @@
+[package]
+name = "cg-libpng-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+# The fuzz crate is its own workspace root: it builds with the libFuzzer
+# runtime and the SanitizerCoverage flags (ci/fuzz.sh), which the main
+# workspace does not.
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+cg-libpng-core = { path = "../crates/cg-libpng-core" }
+
+[[bin]]
+name = "chunks"
+path = "fuzz_targets/chunks.rs"
+test = false
+doc = false
+bench = false

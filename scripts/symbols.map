@@ -1,0 +1,11 @@
+/* Version script for libpng16.so.16 (scripts/link-shared.sh). It exports the
+ * C API and hides everything else in the staticlib, the Rust standard
+ * library included. PNG16_0 is the version node Wolfi's libpng16.so.16
+ * defines (readelf -V); ci/abi.sh checks it.
+ */
+PNG16_0 {
+  global:
+    png_*;
+  local:
+    *;
+};

@@ -1,0 +1,16 @@
+[package]
+name = "cg-libpng-core"
+version = "0.1.1"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+vstd = { workspace = true }
+
+# cargo verus checks this crate (the Makefile's VERUS_CRATES).
+[package.metadata.verus]
+verify = true

@@ -1,0 +1,5 @@
+gstreamer-1.28
+gst-plugins-base-1.28
+gst-plugins-good-1.28
+# makes the inputs (imagemagick/inputs.sh)
+imagemagick-7

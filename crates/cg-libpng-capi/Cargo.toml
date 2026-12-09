@@ -1,0 +1,17 @@
+[package]
+name = "cg-libpng-capi"
+version = "0.1.1"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# No crate-type: the crate is an rlib for its tests and the fuzz targets, and
+# scripts/build.sh builds the staticlib on its own (cargo rustc --crate-type
+# staticlib). Listed here beside the rlib, the staticlib would be built
+# without the release profile's LTO.
+
+[dependencies]
+cg-libpng-core = { path = "../cg-libpng-core" }
+
+[lints]
+workspace = true

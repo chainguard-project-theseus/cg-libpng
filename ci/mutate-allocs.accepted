@@ -1,0 +1,9 @@
+# Survivors of ci/mutate-memory.sh --allocs: allocations that no test which
+# checks the pool can show leaking, and why. Format: <file> #<occurrence>
+# <statement>
+#
+# Lines can only be removed. A listed allocation that is now tested is stale.
+
+# png_malloc_default ignores the application's hooks by contract (deprecated
+# upstream): its block comes from the C library, so the pool never sees it.
+alloc.rs #1 let p = unsafe { alloc_base(std::ptr::null(), size) };

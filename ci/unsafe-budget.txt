@@ -1,0 +1,48 @@
+# ci/unsafe-budget.txt: the production `unsafe {}` blocks of each file of
+# cg-libpng-capi's src/, a ratchet (ci/unsafe-budget.sh, CONTRIBUTING.md S1).
+# One line per file that holds blocks: `<crate>/<module> <count>[  # reason]`,
+# with <module> the path below src/ without .rs; a file with no blocks has
+# no line. Rewrite it with `sh ci/unsafe-budget.sh --update`, never by
+# hand-merging. A count that falls is lowered in the same change. A count
+# that rises needs a `# reason` of its own on its line, and is zone F
+# review.
+cg-libpng-capi/alloc 21
+cg-libpng-capi/arrays 33
+cg-libpng-capi/blobs 41
+cg-libpng-capi/calibration 26
+cg-libpng-capi/call_out 4
+cg-libpng-capi/callbacks 18
+cg-libpng-capi/chunk_mem 14  # the unknown-chunk block is allocated uncleared and cleared and read a piece at a time: the allocation, the piece clear and the read are one block each
+cg-libpng-capi/chunks 51
+cg-libpng-capi/color 50
+cg-libpng-capi/data_chunks 44
+cg-libpng-capi/error 50
+cg-libpng-capi/getters 58
+cg-libpng-capi/handlers 100
+cg-libpng-capi/header 19
+cg-libpng-capi/hookmem 4
+cg-libpng-capi/info_mem 19  # the rows of png_read_png come from calloc when the struct has no hooks: the hook test, calloc, the call to chunk_mem::alloc_zeroed, and the table and the rows each call the helper (#827)
+cg-libpng-capi/io 4
+cg-libpng-capi/keep 12
+cg-libpng-capi/lifecycle 53
+cg-libpng-capi/progressive 57  # main's PD1 (#733): the save block's length (`saved`) for the view core push::step decides from
+cg-libpng-capi/quantize 24
+cg-libpng-capi/queries 26
+cg-libpng-capi/read 46
+cg-libpng-capi/row_mem 10
+cg-libpng-capi/rows 49  # the whole-row copy in combine, a write the application row needs no read for (#627)
+cg-libpng-capi/rtrans 3
+cg-libpng-capi/setters 36
+cg-libpng-capi/settings 7
+cg-libpng-capi/simplified 62
+cg-libpng-capi/simplified_cmap 33
+cg-libpng-capi/simplified_read 47
+cg-libpng-capi/simplified_write 48
+cg-libpng-capi/tables 39  # `block` takes a table array uncleared from alloc_base when its caller writes every byte before reading one, or zeroed from alloc_zeroed: one block each, since clippy allows one unsafe operation per block (#874)
+cg-libpng-capi/transforms 30  # the decoder's tRNS alphas read for the alpha table, moved from rows (#673)
+cg-libpng-capi/util 14
+cg-libpng-capi/wbuf_mem 22
+cg-libpng-capi/wconfig 15
+cg-libpng-capi/wout 55
+cg-libpng-capi/write 87
+cg-libpng-capi/zlib 43

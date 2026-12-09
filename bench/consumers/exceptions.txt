@@ -1,0 +1,12 @@
+# bench/consumers/exceptions.txt: the consumer benchmark cases allowed
+# below the bar (scorecard.sh, README.md "Consumer benchmark
+# scorecard").
+#
+#   WORKLOAD CASE ARCH|* #ISSUE REASON...
+#
+# A case may be listed only while it is at 0.90x or better of the reference and
+# the issue is open. Remove the line when the case passes (the scorecard
+# reports a stale exception) or the issue closes.
+gd rgba-dec aarch64 #776 the aarch64 reader, without SIMD unfilter or CRC (0.94x in run 20261203-163603-bff5f0c)
+gstreamer adam7-dec aarch64 #776 the aarch64 reader, without SIMD unfilter or CRC (0.94x in run 20261203-163603-bff5f0c)
+jp2a rgba aarch64 #776 the aarch64 reader, without SIMD unfilter or CRC (0.94x in run 20261203-163603-bff5f0c)

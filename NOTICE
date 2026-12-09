@@ -1,0 +1,209 @@
+cg-libpng
+
+This product is licensed under Apache-2.0 (LICENSE). It contains or is
+derived in part from the third-party material listed below, under its own
+licence. As material is added (upstream's public headers, its test files
+and test programs, tables and texts taken from its sources), list it
+under the project it comes from.
+
+--------------------------------------------------------------------------
+libpng
+
+  From libpng 1.6.59, https://github.com/pnggroup/libpng, tag v1.6.59,
+  commit cd952f49f95bb27154ae77dbb103032d95f6e580
+  (scripts/vendor-upstream.sh, tests/upstream/src/UPSTREAM):
+
+  include/png.h, include/pngconf.h
+                               png.h, pngconf.h: unchanged
+  include/pnglibconf.h         pnglibconf.h as Wolfi's libpng-dev 1.6.59
+                               ships it (configure generates it; the tag
+                               has none): unchanged
+  pkgconfig/libpng.pc.in, pkgconfig/libpng-config.in
+                               libpng.pc.in, libpng-config.in: unchanged
+                               (scripts/install.sh fills them in as
+                               libpng16.pc and libpng16-config)
+  tests/upstream/src/          pngtest.c, pngtest.png, contrib/libtests/,
+                               contrib/tools/pngcp.c, contrib/tools/sRGB.h,
+                               contrib/testpngs/, tests/: the test programs,
+                               scripts and inputs, unchanged
+  crates/cg-libpng-capi/src/version.rs
+                               png.c: the version and copyright strings
+                               png_get_copyright and png_get_header_version
+                               return
+  crates/cg-libpng-capi/src/   png*.c: the warning and error texts, which
+                               cg-libpng reports word for word
+
+libpng's licence for this material, with the copyright line its
+sources give (png.h):
+
+    COPYRIGHT NOTICE, DISCLAIMER, and LICENSE
+    =========================================
+
+    PNG Reference Library License version 2
+    ---------------------------------------
+
+     * Copyright (c) 1995-2026 The PNG Reference Library Authors.
+     * Copyright (c) 2018-2026 Cosmin Truta.
+     * Copyright (c) 2000-2002, 2004, 2006-2018 Glenn Randers-Pehrson.
+     * Copyright (c) 1996-1997 Andreas Dilger.
+     * Copyright (c) 1995-1996 Guy Eric Schalnat, Group 42, Inc.
+
+    The software is supplied "as is", without warranty of any kind,
+    express or implied, including, without limitation, the warranties
+    of merchantability, fitness for a particular purpose, title, and
+    non-infringement.  In no event shall the Copyright owners, or
+    anyone distributing the software, be liable for any damages or
+    other liability, whether in contract, tort or otherwise, arising
+    from, out of, or in connection with the software, or the use or
+    other dealings in the software, even if advised of the possibility
+    of such damage.
+
+    Permission is hereby granted to use, copy, modify, and distribute
+    this software, or portions hereof, for any purpose, without fee,
+    subject to the following restrictions:
+
+     1. The origin of this software must not be misrepresented; you
+        must not claim that you wrote the original software.  If you
+        use this software in a product, an acknowledgment in the product
+        documentation would be appreciated, but is not required.
+
+     2. Altered source versions must be plainly marked as such, and must
+        not be misrepresented as being the original software.
+
+     3. This Copyright notice may not be removed or altered from any
+        source or altered source distribution.
+
+
+    PNG Reference Library License version 1 (for libpng 0.5 through 1.6.35)
+    -----------------------------------------------------------------------
+
+    libpng versions 1.0.7, July 1, 2000, through 1.6.35, July 15, 2018 are
+    Copyright (c) 2000-2002, 2004, 2006-2018 Glenn Randers-Pehrson, are
+    derived from libpng-1.0.6, and are distributed according to the same
+    disclaimer and license as libpng-1.0.6 with the following individuals
+    added to the list of Contributing Authors:
+
+        Simon-Pierre Cadieux
+        Eric S. Raymond
+        Mans Rullgard
+        Cosmin Truta
+        Gilles Vollant
+        James Yu
+        Mandar Sahastrabuddhe
+        Google Inc.
+        Vadim Barkov
+
+    and with the following additions to the disclaimer:
+
+        There is no warranty against interference with your enjoyment of
+        the library or against infringement.  There is no warranty that our
+        efforts or the library will fulfill any of your particular purposes
+        or needs.  This library is provided with all faults, and the entire
+        risk of satisfactory quality, performance, accuracy, and effort is
+        with the user.
+
+    Some files in the "contrib" directory and some configure-generated
+    files that are distributed with libpng have other copyright owners, and
+    are released under other open source licenses.
+
+    libpng versions 0.97, January 1998, through 1.0.6, March 20, 2000, are
+    Copyright (c) 1998-2000 Glenn Randers-Pehrson, are derived from
+    libpng-0.96, and are distributed according to the same disclaimer and
+    license as libpng-0.96, with the following individuals added to the
+    list of Contributing Authors:
+
+        Tom Lane
+        Glenn Randers-Pehrson
+        Willem van Schaik
+
+    libpng versions 0.89, June 1996, through 0.96, May 1997, are
+    Copyright (c) 1996-1997 Andreas Dilger, are derived from libpng-0.88,
+    and are distributed according to the same disclaimer and license as
+    libpng-0.88, with the following individuals added to the list of
+    Contributing Authors:
+
+        John Bowler
+        Kevin Bracey
+        Sam Bushell
+        Magnus Holmgren
+        Greg Roelofs
+        Tom Tanner
+
+    Some files in the "scripts" directory have other copyright owners,
+    but are released under this license.
+
+    libpng versions 0.5, May 1995, through 0.88, January 1996, are
+    Copyright (c) 1995-1996 Guy Eric Schalnat, Group 42, Inc.
+
+    For the purposes of this copyright and license, "Contributing Authors"
+    is defined as the following set of individuals:
+
+        Andreas Dilger
+        Dave Martindale
+        Guy Eric Schalnat
+        Paul Schmidt
+        Tim Wegner
+
+    The PNG Reference Library is supplied "AS IS".  The Contributing
+    Authors and Group 42, Inc. disclaim all warranties, expressed or
+    implied, including, without limitation, the warranties of
+    merchantability and of fitness for any purpose.  The Contributing
+    Authors and Group 42, Inc. assume no liability for direct, indirect,
+    incidental, special, exemplary, or consequential damages, which may
+    result from the use of the PNG Reference Library, even if advised of
+    the possibility of such damage.
+
+    Permission is hereby granted to use, copy, modify, and distribute this
+    source code, or portions hereof, for any purpose, without fee, subject
+    to the following restrictions:
+
+     1. The origin of this source code must not be misrepresented.
+
+     2. Altered versions must be plainly marked as such and must not
+        be misrepresented as being the original source.
+
+     3. This Copyright notice may not be removed or altered from any
+        source or altered source distribution.
+
+    The Contributing Authors and Group 42, Inc. specifically permit,
+    without fee, and encourage the use of this source code as a component
+    to supporting the PNG file format in commercial products.  If you use
+    this source code in a product, acknowledgment is not required but would
+    be appreciated.
+
+    END OF COPYRIGHT NOTICE, DISCLAIMER, and LICENSE.
+
+--------------------------------------------------------------------------
+PngSuite
+
+  tests/upstream/src/contrib/pngsuite/
+                               libpng's contrib/pngsuite/ at the same tag:
+                               images from Willem van Schaik's PngSuite,
+                               unchanged
+
+Its notice, from contrib/pngsuite/README:
+
+    Copyright (c) Willem van Schaik, 1999, 2011, 2012
+    Two images (ftbbn0g01.png and ftbbn0g02.png) are by Glenn
+    Randers-Pehrson, 2012
+
+    Permission to use, copy, modify, and distribute these images for any
+    purpose and without fee is hereby granted.
+
+--------------------------------------------------------------------------
+cexcept
+
+  tests/upstream/src/contrib/visupng/cexcept.h
+                               libpng's contrib/visupng/cexcept.h at the
+                               same tag: cexcept 2.0.1, unchanged
+
+Its notice, from the file:
+
+    Copyright (c) 2000-2008 Adam M. Costello and Cosmin Truta.
+    This software may be modified only if its author and version
+    information is updated accurately, and may be redistributed
+    only if accompanied by this unaltered notice.  Subject to those
+    restrictions, permission is granted to anyone to do anything
+    with this software.  The copyright holders make no guarantees
+    regarding this software, and are not responsible for any damage
+    resulting from its use.

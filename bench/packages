@@ -1,0 +1,21 @@
+# The packages ci/bench-vm.sh installs in each spot VM's Wolfi container
+# (cgr.dev/chainguard/wolfi-base, public Wolfi: the VMs hold no credential),
+# one per line. They build cg-libpng and run the suites against Wolfi's
+# libpng; each consumer workload installs its own program from
+# bench/consumers/<name>/packages. perf is not in public Wolfi, so
+# bench/rows gives no cycles ratio there.
+rust-1.99
+build-base
+binutils
+busybox
+bash
+coreutils
+grep
+# The reference library and its headers, at the version the dev
+# environment pins.
+libpng~1.6.59
+libpng-dev~1.6.59
+zlib
+zlib-dev
+curl
+ca-certificates-bundle

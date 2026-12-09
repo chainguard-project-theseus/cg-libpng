@@ -1,0 +1,21 @@
+# Conformance ratchet for cg-libpng.
+#
+# Each line names a test block that fails and its reason. The reason must
+# reference an active ABI-nnn entry, docs/abi/ABI-nnn.md, or a TODO(#n)
+# for a known issue.
+#
+# Rules (ci/conformance.sh fails on each):
+#   - A failing block not listed here is a regression.
+#   - A listed block that now passes is stale.
+#   - Lines can only be removed, never added. A new failure is a bug to fix.
+#     The check compares this file with the one at the base revision and
+#     fails on an added block, unless its reason cites an ABI-nnn entry that
+#     the same change adds to docs/abi/.
+#   - Use `ci/conformance.sh --update` to remove fixed entries.
+#
+# Format: <test-id> <reason>
+# Example:
+#   test-block-a ABI-004: limits trip at different counts
+#   test-block-b TODO(#15): encoding not yet implemented
+
+# The list is empty: every test block passes.

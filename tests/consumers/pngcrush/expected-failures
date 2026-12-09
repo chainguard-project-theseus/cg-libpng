@@ -1,0 +1,5 @@
+# pngcrush prints libpng's error message after its longjmp (Throw/Catch);
+# Wolfi's libpng leaves a dead stack frame there, cg-libpng the message.
+testpngs/crashers/bad_iCCP.png ABI-017: "[00][00][00][00]: CRC error" where Wolfi's libpng leaves a blank
+testpngs/crashers/badadler.png ABI-017: "IDAT: incorrect data check" where Wolfi's libpng leaves a blank
+testpngs/crashers/badcrc.png ABI-017: "[00][00][00][00]: CRC error" where Wolfi's libpng leaves a blank

@@ -1,0 +1,6 @@
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+# missing_safety_doc and unnecessary_safety_doc cover pub(crate) and
+# private functions too: every unsafe fn states its contract.
+check-private-items = true

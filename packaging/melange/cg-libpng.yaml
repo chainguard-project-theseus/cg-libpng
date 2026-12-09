@@ -1,0 +1,253 @@
+# cg-libpng: the Wolfi draft of the memory-safe libpng16.so.16 (#774; design
+# 9, M3). A draft: built from the tree it sits in, never published.
+# ci/melange.sh builds it, runs its tests and checks the APKs (`make
+# melange`, the on-request melange check). The recipe that publishes the
+# package starts as a copy of this file; "For the published recipe" below
+# lists what changes there.
+#
+# What a consumer sees is Wolfi's libpng16-16 and libpng-dev (libpng 1.6.59),
+# file for file but for libpng.a, which libpng-static ships and this draft
+# has no counterpart for (docs/design.md, "Static library"):
+#
+#   cg-libpng      usr/lib/libpng16.so.16.59.0 and its link libpng16.so.16
+#                                                  in place of libpng16-16
+#   cg-libpng-dev  usr/include (png.h, pngconf.h, pnglibconf.h and the
+#                  libpng16 directory they link into), the links
+#                  usr/lib/libpng16.so and libpng.so, usr/lib/pkgconfig
+#                  (libpng16.pc, libpng.pc), usr/bin/libpng16-config and
+#                  libpng-config                   in place of libpng-dev
+#
+# with the SONAME libpng16.so.16. Wolfi's libpng (the empty package that
+# depends on libpng16-16), libpng-utils, libpng-doc and libpng-static stay
+# Wolfi's.
+#
+# Decisions (#774, 2026-11-30):
+#   - Names: cg-libpng and cg-libpng-dev. The published recipe picks the
+#     final package names (step 2).
+#   - Version scheme: package.version is cg-libpng's own version, the
+#     workspace crates'. melange's automatic provides are off, since they
+#     would carry that version (so-ver:libpng16.so.16=0.1.1-r0); the
+#     packages provide so:libpng16.so.16=16 and the names they stand in for
+#     at libpng's version, with provider-priority 200 and replaces so that
+#     they win the choice and own the paths. The library package writes no
+#     runtime dependency beyond the ones melange finds (libc, libm,
+#     libz and the loader: the library takes __tls_get_addr on x86_64 and
+#     __stack_chk_guard on aarch64 from it, which Wolfi's libpng16-16 does
+#     not depend on).
+#   - Provides that turn the automatic ones off lose, and this draft gives
+#     back: libpng-dev provides pc:libpng, pc:libpng16 and
+#     cmd:libpng16-config, as Wolfi's libpng-dev 1.6.59-r3 does (its
+#     APKINDEX entry), since packages whose development files ask for
+#     pc:libpng16 resolve through them.
+#   - Licence: Apache-2.0 AND libpng-2.0. The libpng-2.0 text, which png.h
+#     carries, is installed beside the headers as
+#     usr/include/libpng16/LICENSE.
+#
+# For the published recipe, in order: what only that recipe can do.
+#   1. Source. Replace the local tree with the git-checkout below: this
+#      repository at the tag <package.version>, with expected-commit. It
+#      needs that tag, and a builder that can read the repository, which is
+#      private today.
+#   2. Names. Pick the final ones. test/tw/soversion-check wants a library
+#      package's name to end in its soversion: cg-libpng fails it, so the
+#      test here runs the tool on the file against libpng16-16. A name
+#      ending in 16 takes `uses: test/tw/soversion-check` as Wolfi's
+#      libpng.yaml has it.
+#   3. Provider conventions. Follow the other memory-safe replacement
+#      packages for no-provides, the provides, provider-priority and
+#      replaces, and for the version scheme.
+#   4. Build and supply chain. The distribution's conventions for the
+#      environment (glibc-2.44-dev, resources) and an update: block on this
+#      repository's tags; Cargo dependencies built from source (Cargo.lock
+#      lists the crates the build fetches from crates.io here);
+#      cargo-auditable; the licence policy.
+#   5. Tests. The distribution has the test/tw pipelines (ci/melange.sh
+#      fetches them from wolfi-dev/os). Add the memory-safe library check
+#      with libraries: libpng16.so.16; its list of memory-safe packages
+#      needs cg-libpng.
+package:
+  name: cg-libpng
+  version: "0.1.1"
+  epoch: 0
+  description: A memory-safe libpng16.so.16 in Rust, a drop-in replacement for the library of libpng 1.6.59
+  copyright:
+    - license: Apache-2.0 AND libpng-2.0
+  options:
+    no-provides: true
+  dependencies:
+    provider-priority: 200
+    provides:
+      - so:libpng16.so.16=16
+      - libpng16-16=${{vars.libpng-version}}
+    replaces:
+      - libpng16-16
+
+vars:
+  # The libpng version whose library this is: the suffix of the file
+  # libpng16.so.16.59.0 (SONAME_FULL in ci/lib.sh), and the version of the
+  # package names provided.
+  libpng-version: "1.6.59"
+  # The minor and patch of the file's name: libpng16.so.16.59.0 is libpng's
+  # patch level 59 at the soversion's release 0.
+  libpng-patch: "59.0"
+
+environment:
+  contents:
+    packages:
+      # rust-1.99: the pinned toolchain (AGENTS.md). build-base: cc, which
+      # links the library (scripts/link-shared.sh), and zlib-dev: the libz
+      # it links. binutils: readelf for scripts/install.sh. jq: reads cargo
+      # metadata below.
+      - binutils
+      - build-base
+      - busybox
+      - ca-certificates-bundle
+      - jq
+      - rust-1.99
+      - wolfi-baselayout
+      - zlib-dev
+
+pipeline:
+  # The source is the tree this file sits in: ci/melange.sh passes a copy of
+  # it as --source-dir. In the published recipe (step 1):
+  #
+  # - uses: git-checkout
+  #   with:
+  #     repository: https://github.com/chainguard-project-theseus/cg-libpng
+  #     tag: ${{package.version}}
+  #     expected-commit: <the commit of that tag>
+
+  - name: Check the tree matches the package version
+    runs: |
+      # cg-libpng's version is the fence crate's.
+      tree=$(cargo metadata --no-deps --format-version 1 --offline |
+        jq -r '.packages[] | select(.name == "cg-libpng-capi") | .version')
+      [ "$tree" = "${{package.version}}" ] || {
+        echo "cg-libpng-capi is '$tree' in the tree, package.version is ${{package.version}}"; exit 1; }
+      rustc --version; cargo --version
+
+  - name: Build the library and install it at Wolfi's paths
+    runs: |
+      # cargo build --release --locked of cg-libpng-capi, the link with the
+      # SONAME and scripts/symbols.map, then the files and links of ci/lib.sh,
+      # the headers, and libpng16.pc and libpng16-config with their links.
+      DESTDIR="${{targets.destdir}}" sh scripts/install.sh --prefix /usr
+      [ -f "${{targets.destdir}}/usr/lib/libpng16.so.16.${{vars.libpng-patch}}" ] || {
+        echo "scripts/install.sh installed no libpng16.so.16.${{vars.libpng-patch}}"; exit 1; }
+
+  - name: Install the libpng licence beside the headers
+    runs: |
+      # The licence text is the comment of png.h from its COPYRIGHT NOTICE
+      # line to the END line, without the comment's " * " margin. It is
+      # written into the package, not the workspace, where melange's licence
+      # check would read it as a file of the source.
+      lic="${{targets.destdir}}/usr/include/libpng16/LICENSE"
+      sed -n '/^ \* COPYRIGHT NOTICE, DISCLAIMER, and LICENSE$/,/^ \* END OF COPYRIGHT NOTICE, DISCLAIMER, and LICENSE\.$/p' include/png.h |
+        sed -e 's/^ \* \{0,1\}//' -e 's/^ \*$//' > "$lic"
+      chmod 0644 "$lic"
+      grep -q 'PNG Reference Library License version 2' "$lic" || {
+        echo "png.h holds no PNG Reference Library License version 2"; exit 1; }
+
+  - uses: strip
+
+subpackages:
+  - name: cg-libpng-dev
+    description: cg-libpng development files, the file set of libpng-dev
+    options:
+      no-provides: true
+    dependencies:
+      provider-priority: 200
+      provides:
+        - libpng-dev=${{vars.libpng-version}}
+        - pc:libpng
+        - pc:libpng16=${{vars.libpng-version}}
+        - cmd:libpng16-config=${{vars.libpng-version}}
+      replaces:
+        - libpng-dev
+      runtime:
+        # By name and version: so:libpng16.so.16 alone, which melange adds
+        # for the link, could be Wolfi's libpng16-16.
+        - cg-libpng=${{package.full-version}}
+    pipeline:
+      # usr/include, usr/lib/pkgconfig, usr/bin/*-config and the links
+      # usr/lib/libpng16.so and libpng.so.
+      - uses: split/dev
+    test:
+      environment:
+        contents:
+          packages:
+            - build-base
+            - busybox
+            - pkgconf
+      pipeline:
+        - uses: test/tw/devpackage
+        - uses: test/tw/ldd-check
+        - name: A program built against png.h and the libpng16.pc flags runs on libpng16.so.16
+          runs: |
+            cat > t.c <<'EOF'
+            #include <png.h>
+            #include <stdio.h>
+            int main(void) {
+              png_uint_32 ver = png_access_version_number();
+              printf("libpng version: %u (%s)\n", ver, PNG_LIBPNG_VER_STRING);
+              return ver == PNG_LIBPNG_VER ? 0 : 1;
+            }
+            EOF
+            cc -Wall -Wextra -Werror $(pkg-config --cflags libpng) -o t t.c $(pkg-config --libs libpng)
+            readelf -d t | grep 'Shared library: \[libpng16.so.16\]' >/dev/null || {
+              echo "the program does not need libpng16.so.16"; exit 1; }
+            ./t
+        - uses: test/pkgconf
+        - name: libpng-config and libpng16-config print the flags pkg-config prints for libpng16.pc
+          runs: |
+            for c in libpng-config libpng16-config; do
+              [ "$($c --version)" = "${{vars.libpng-version}}" ] || {
+                echo "$c --version is '$($c --version)'"; exit 1; }
+              [ "$($c --cflags)" = "$(pkg-config --cflags libpng16)" ] || {
+                echo "$c --cflags is '$($c --cflags)', pkg-config's '$(pkg-config --cflags libpng16)'"; exit 1; }
+              [ "$($c --libs)" = "$(pkg-config --libs libpng16)" ] || {
+                echo "$c --libs is '$($c --libs)', pkg-config's '$(pkg-config --libs libpng16)'"; exit 1; }
+            done
+
+test:
+  environment:
+    contents:
+      packages:
+        # binutils: readelf and nm. soversion-check: the tool of Wolfi's
+        # test/tw/soversion-check, which the header's step 2 says why runs
+        # on the file here.
+        - binutils
+        - busybox
+        - soversion-check
+  pipeline:
+    - uses: test/tw/ldd-check
+    - name: The library has the soversion of libpng16-16, the package it stands in for
+      runs: |
+        soversion-check --files=/usr/lib/libpng16.so.16.${{vars.libpng-patch}} --name=libpng16-16
+    - name: SONAME, links, version node and the exports of ci/expected-exports.txt
+      runs: |
+        lib=/usr/lib/libpng16.so.16.${{vars.libpng-patch}}
+        readelf -d "$lib" | grep 'Library soname: \[libpng16.so.16\]' >/dev/null || {
+          echo "the SONAME of $lib is not libpng16.so.16"; exit 1; }
+        [ "$(readlink /usr/lib/libpng16.so.16)" = "libpng16.so.16.${{vars.libpng-patch}}" ] || {
+          echo "/usr/lib/libpng16.so.16 is not a link to libpng16.so.16.${{vars.libpng-patch}}"; exit 1; }
+        for link in libpng16.so libpng.so; do
+          if [ -e /usr/lib/$link ]; then
+            echo "/usr/lib/$link is installed: the development links are cg-libpng-dev's"; exit 1
+          fi
+        done
+        # Wolfi's libpng16.so.16 defines the version node PNG16_0
+        # (scripts/symbols.map).
+        readelf -V -W "$lib" | awk '
+          /^Version definition section/ { indef = 1; next }
+          /^Version (needs|symbols) section/ { indef = 0 }
+          indef && /Name: PNG16_0/ { found = 1 }
+          END { exit !found }' || {
+          echo "the library does not define the version node PNG16_0"; exit 1; }
+        # Every defined dynamic symbol, without its version.
+        grep -v -e '^#' -e '^[[:space:]]*$' ci/expected-exports.txt | LC_ALL=C sort > expected.txt
+        nm -gD --defined-only "$lib" | awk '$2 ~ /[TDBCRVW]/ { sub(/@.*/, "", $3); print $3 }' | LC_ALL=C sort -u > actual.txt
+        if ! diff -u expected.txt actual.txt; then
+          echo "the exports differ from ci/expected-exports.txt (- missing, + extra)"; exit 1
+        fi
+        echo "exports: the $(wc -l < actual.txt) of ci/expected-exports.txt"
