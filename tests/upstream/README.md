@@ -58,6 +58,9 @@ Rules:
 ## Adding upstream tests
 
 1. Vendor or submodule the upstream test source into `src/`.
+   `ci/shellcheck.sh` does not lint the scripts there, so upstream's own
+   test scripts need no edits or directives for it. Put the port's own
+   scripts outside `src/`, where they are linted.
 2. Apply any necessary patches (header paths, build flags) in
    `patches/`.
 3. Update `ci/conformance.sh` to build and run the tests.
@@ -67,7 +70,7 @@ Rules:
 
 ## Failure categories
 
-Common categories from porting experience:
+Categories:
 
 | Category | Fixable? | Notes |
 |----------|----------|-------|

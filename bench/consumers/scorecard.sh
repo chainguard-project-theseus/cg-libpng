@@ -39,6 +39,9 @@
 set -eu
 
 die() { echo "scorecard: $*" >&2; exit 2; }
+# No CDPATH of the caller's: with one, cd writes the directory it found to
+# stdout, and the substitution below would hold that line too.
+unset CDPATH
 here=$(cd "$(dirname "$0")" && pwd)
 
 # ------------------------------------------------------------- selftest
@@ -132,6 +135,24 @@ selftest() {
   expect 2 'not a consumers-<arch>.tsv' "$tmp/exc"
   printf 'w waived * 1 no hash\n' > "$tmp/exc"
   expect 2 'ARCH|* #ISSUE REASON' --arches aarch64 "$a"
+  # Started by a relative path with CDPATH in the caller's environment, a
+  # copy of this script reads the exceptions.txt beside it. The run enters
+  # $tmp/tree with cd -P: under a TMPDIR through a symbolic link and then
+  # `..`, a cd without it would read the path by its text and miss the
+  # directory.
+  mkdir -p "$tmp/tree/bench"
+  cp "$0" "$tmp/tree/bench/scorecard.sh"
+  cp "$a" "$tmp/tree/"
+  printf 'w waived * #1 known\n' > "$tmp/tree/bench/exceptions.txt"
+  rc=0
+  (cd -P "$tmp/tree" && CDPATH=. && export CDPATH &&
+    sh bench/scorecard.sh --arches aarch64 consumers-aarch64.tsv) > "$tmp/log" 2>&1 || rc=$?
+  if [ "$rc" != 0 ] || ! grep -qF '| w | waived | 0.92x | - | exception | below | #1 known |' "$tmp/log"; then
+    cat "$tmp/log"
+    echo "scorecard selftest: 'sh bench/scorecard.sh' with CDPATH=. exited $rc, want 0 with the exception of the exceptions.txt beside the script" >&2
+    exit 1
+  fi
+  echo "ok: started by a relative path with CDPATH set, it reads the exceptions.txt beside it"
   echo "scorecard selftest: ok"
 }
 

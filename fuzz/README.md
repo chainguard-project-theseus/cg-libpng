@@ -63,11 +63,10 @@ target/fuzz/<host>/release/<target> <artifact>
 
 ## Differential fuzzing
 
-Not set up yet: `chunks` is the only target. A differential target would feed the same input to cg-libpng and libpng and flag any input where their output differs.
+The differential target feeds the same input to cg-libpng and Wolfi's libpng and fails on any input where their results differ, unless a documented ABI entry names the difference. It is not part of the public copy of this directory.
 
 ## CI integration
 
 `make fuzz` runs the fuzzer for `FUZZ_SECONDS` (default 600).
 `make fuzz-replay` replays all regression files.
-`make fuzz-diff` and the on-request `fuzz-diff` check (label
-`ci/run:fuzz-diff`) run the differential target, and skip while there is none.
+`make fuzz-diff` and the on-request `fuzz-diff` check run the differential target.

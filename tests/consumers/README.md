@@ -22,7 +22,7 @@ A `run.sh` runs under `sh -eu`, in its own directory, so a step that fails ends 
 
 - `CONSUMER_RUN`: which call this is, `oracle` or `fenced`;
 - `CONSUMER_WORK`: the consumer's work directory, `consumers/<name>` under the target directory, which its calls share;
-- `LD_LIBRARY_PATH` (in the fenced call) and `LIB_DIR`: the directory with cg-libpng's libpng16.so.16;
+- `LD_LIBRARY_PATH` (in the fenced call) and `LIB_DIR`: the directory with cg-libpng's libpng16.so.16. The variable cannot carry a colon or a semicolon in a directory's name, and the loader replaces some words after a `$`, so the driver fails before the build when that directory's path has any of the three;
 - `INCLUDE_DIR`: `include/`;
 - `REPO_ROOT`: the repository.
 
@@ -65,15 +65,15 @@ Wolfi links with `BIND_NOW`, so a consumer that imports a libpng function cg-lib
 
 A consumer test counts only if the consumer ran on cg-libpng's library. `LD_LIBRARY_PATH` does not make it so. Wolfi's libpng is installed in the same environment, because the consumers depend on it, and a process with a cleaned environment, an `RPATH` ahead of `LD_LIBRARY_PATH` or a path of its own loads the original and passes.
 
-So each `run.sh` runs inside a fence (`ci/fence.sh`): a namespace in which Wolfi's library, at the path it is installed under, is replaced by a tripwire. A process that loads it is recorded and stopped before its `main` runs, and the consumer fails on the record, whatever its test runner made of the dead child. Before the consumers run, the fence is proved once: a program that needs libpng16.so.16, started inside it with an empty environment, has to trip.
+So each `run.sh` runs inside a fence (`ci/fence.sh`): a namespace in which Wolfi's library, at the path it is installed under, is replaced by a tripwire. A process that loads it is recorded and stopped before its `main` runs, and the consumer fails on the record, whatever its test runner made of the dead child. Before the consumers run, the fence is proved once: a program that needs libpng16.so.16, started inside it with an empty environment (but for `PWD`), has to trip.
 
-The fence needs `bwrap` (the `bubblewrap` package) and Wolfi's library. The consumers check sets `FENCE_REQUIRED=1`, so it fails without them. Elsewhere `ci/consumers.sh` prints `SKIP consumers-fence` and runs the consumers unfenced; such a run does not prove which library was loaded. The fence works in a CI check's VM, as root, on x86_64 and aarch64; in an unprivileged container `bwrap` cannot make its namespace, and the run is one without a fence.
+The fence needs `bwrap` (the `bubblewrap` package, 0.5.0 or later, for `--clearenv`) and Wolfi's library. The consumers check sets `FENCE_REQUIRED=1`, so it fails without them. Elsewhere `ci/consumers.sh` prints `SKIP consumers-fence` and runs the consumers unfenced; such a run does not prove which library was loaded. The fence works in a CI check's VM, as root, on x86_64 and aarch64; in an unprivileged container `bwrap` cannot make its namespace, and the run is one without a fence.
 
 The fence hides paths, not contents. A consumer that bundles its own copy of libpng, or links it statically from somewhere else, is not caught. `common/workload.sh` rules that out before the runs: the file that makes the calls into libpng must need the shared library (`readelf -d <file>` lists `NEEDED` libpng16.so.16). That is the consumer's binary when it links the library itself; when it reaches the library through a library of its own (a tool that needs `libfoo.so`, which needs libpng16.so.16), it is asked of that library.
 
 ## Consumers
 
-The first five are the largest PNG users in Wolfi that run from the command line; the M3 consumers follow them. Each is pinned in the dev environment to the release Wolfi ships:
+The first five are the largest PNG users in Wolfi that run from the command line; the others follow them. Each is pinned in the dev environment to the release Wolfi ships:
 
 | Consumer | Package | Commands per input | libpng functions imported | Status |
 |---|---|---|---|---|
@@ -101,7 +101,7 @@ The programs come from the installed packages and the corpus from the tree, so a
 
 ## Expected failures
 
-`tests/consumers/<name>/expected-failures` lists, one per line, an input (its path under `tests/upstream/src/contrib`, or under the consumer's `inputs/` for a consumer with inputs of its own) whose files may differ under cg-libpng, and the reason: an `ABI-nnn` entry (`docs/abi/ABI-nnn.md`) with status active, or `TODO(#n)`, checked as `ci/conformance.sh` checks `tests/upstream/deviations.txt` (one helper, `reason_problem` in `ci/lib.sh`), in the oracle call before anything runs. The list is strict both ways: an input that differs and is not listed fails the check, and so does a listed input that no longer differs. A new entry needs a maintainer.
+`tests/consumers/<name>/expected-failures` lists, one per line, an input (its path under `tests/upstream/src/contrib`, or under the consumer's `inputs/` for a consumer with inputs of its own) whose files may differ under cg-libpng, and the reason: an `ABI-nnn` entry (`docs/abi/ABI-nnn.md`) with status active, or `TODO(#n)`, checked as `ci/conformance.sh` checks `tests/upstream/deviations.txt` (one helper, `reason_problem` in `ci/lib.sh`), in the oracle call before anything runs. The list is strict both ways: an input that differs and is not listed fails the check, and so does a listed input that no longer differs. A new entry needs the active ABI entry the same change adds, which a maintainer approves.
 
 The `port-run` check (`ci/consumers-port-test.sh`) holds the workload's checks through `ci/consumers.sh` in a planted tree, with a stand-in port, a copy of Wolfi's library: an unlisted difference, a stale entry and each kind of bad reason fail, and a listed difference passes. The `consumers-tests` lint check (`ci/consumers-test.sh`) holds the driver's contract on toy consumers.
 

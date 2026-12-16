@@ -1,11 +1,15 @@
 # cg-libpng workspace.
+#
+# Every directory under crates/ is a member: cargo finds them by the glob,
+# so a crate added there is built, tested and linted by the --workspace
+# checks without a new line here, and a crate cannot be left out of them.
+# Every member lives under crates/ (ci/lint-unsafe.sh), so keep only
+# crates there; a directory under crates/ that is to stay out of the
+# workspace goes in `exclude`.
 
 [workspace]
 resolver = "3"
-members = [
-    "crates/cg-libpng-core",
-    "crates/cg-libpng-capi",
-]
+members = ["crates/*"]
 
 [workspace.package]
 edition = "2024"

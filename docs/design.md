@@ -31,11 +31,10 @@ them in your PR.
 
 - Platforms: Intel (x86_64) and Arm (aarch64) only. The LoongArch,
   MIPS, PowerPC and RISC-V filter code is not ported.
-- SIMD: none through M3. Wolfi's `libpng16-16` 1.6.59-r1 contains the
+- SIMD: none. Wolfi's `libpng16-16` 1.6.59-r1 contains the
   Neon filter on aarch64 and does not contain the SSE2 filter on
-  x86_64. M4 decides on a benchmark against upstream.
-- Static library (`libpng.a`): not provided through M3. M4 decides, and
-  records the outcome in an ABI entry (`docs/abi/`) if it is "no".
+  x86_64.
+- Static library (`libpng.a`): not provided.
 
 ## 3. Compatibility target and ABI policy
 
@@ -62,7 +61,7 @@ consumer which implementation it runs on. The packaging identifies it
 - **Symbol version:** the single node `PNG16_0` that Wolfi's
   `libpng16.so.16` defines (`readelf -V`), checked by `ci/abi.sh`.
 - **Exports:** the 256 function symbols Wolfi's library exports, all of
-  them since M2. It has no data objects (`nm -D --defined-only`: 256
+  them. It has no data objects (`nm -D --defined-only`: 256
   function symbols and the version marker). `ci/expected-exports.txt`
   lists the 256, and `ci/abi.sh` checks that the library exports exactly
   that list and that each name is one Wolfi's library exports.
@@ -161,9 +160,6 @@ frame to skip.
 
 ## 5. FFI layer
 
-<!-- Describe the C ABI surface: how extern "C" functions are structured,
-     error handling (guard/catch_unwind), memory management, etc. -->
-
 ### 5.1 Shared library
 
 The Rust code builds as a `staticlib`, and `scripts/link-shared.sh`
@@ -191,7 +187,7 @@ progress, user transform, user chunk, error, warning, memory) only
 between core calls (4.3). The callbacks that upstream lets call
 `png_error` can therefore jump without a core frame beneath them.
 
-A callback may also throw a C++ exception, or be where a thread is cancelled, which libpng lets unwind through its C frames to the application. cg-libpng keeps both out of its Rust frames: the Rust reference leaves a C++ exception at an `extern "C"` boundary undefined, and RFC 2945 any forced unwind across a frame that is not a plain old frame, and `catch_unwind` cannot be used because an error function `longjmp`s over its frame. So every call into application code is made from C: `csrc/call_out.c` has one function per callback type, which calls the application's pointer, and the C library calls that may run application code or are cancellation points (stdio, `fopen`, `fclose`, `remove`, the default warning's write to stderr). `build.rs` compiles it without unwind tables and without sibling calls, so each of those functions has a frame the unwinder cannot pass: a C++ exception ends in `std::terminate` there, and a cancellation in glibc's `longjmp` to the thread's start, over the library's Rust frames, which hold nothing to drop while application code runs, as for a `longjmp` out of an error function (4.3). The callback pointers are wrapped in `call_out::App`, whose pointer is private, so the compiler finds every call; `ci/lint-guard.sh` fails a Rust import of a stdio call and Rust I/O in the fence. The exports, and the functions C calls directly (`png_zalloc`, `png_zfree`, the jobs of `csrc/safe_execute.c`), are `extern "C"`, so a Rust panic outside `guard()` aborts at the boundary. The unit tests call the pointers directly, as their callbacks raise by panicking. `tests/abi/throw.cpp` throws from each kind of callback and from the default warning's write to stderr, and cancels a thread inside a stream and inside `fread` (`ci/abi.sh`, check 13; ABI-018). Decision of 2026-11-20, from review, replacing that of 2026-11-13 under which the exception reached the application, and a first trampoline in Rust that relied on rustc aborting at an `extern "C"` frame.
+A callback may also throw a C++ exception, or be where a thread is cancelled, which libpng lets unwind through its C frames to the application. cg-libpng keeps both out of its Rust frames: the Rust reference leaves a C++ exception at an `extern "C"` boundary undefined, and RFC 2945 any forced unwind across a frame that is not a plain old frame, and `catch_unwind` cannot be used because an error function `longjmp`s over its frame. So every call into application code is made from C: `csrc/call_out.c` has one function per callback type, which calls the application's pointer, and the C library calls that may run application code or are cancellation points (stdio, `fopen`, `fclose`, `remove`, the default warning's write to stderr). `build.rs` compiles it without unwind tables and without sibling calls, so each of those functions has a frame the unwinder cannot pass: a C++ exception ends in `std::terminate` there, and a cancellation in glibc's `longjmp` to the thread's start, over the library's Rust frames, which hold nothing to drop while application code runs, as for a `longjmp` out of an error function (4.3). The callback pointers are wrapped in `call_out::App`, whose pointer is private, so the compiler finds every call; `ci/lint-guard.sh` fails a Rust import of a stdio call and Rust I/O in the fence. The exports, and the functions C calls directly (`png_zalloc`, `png_zfree`, the jobs of `csrc/safe_execute.c`), are `extern "C"`, so a Rust panic outside `guard()` aborts at the boundary. The unit tests call the pointers directly, as their callbacks raise by panicking. `tests/abi/throw.cpp` throws from each kind of callback and from the default warning's write to stderr, and cancels a thread inside a stream and inside `fread` (`ci/abi.sh`, check 13; ABI-018).
 
 ### 5.3 Errors
 
@@ -199,7 +195,7 @@ The core returns `Result`. For an error the fence does what upstream
 does: it calls the application's `error_fn`, or `png_default_error`,
 which calls `png_longjmp` into the `jmp_buf` the application gave
 `png_set_longjmp_fn`, with upstream's handling of the `jmp_buf` size,
-decided by the core's `report::jmp_plan` (verified, JB1). If no handler
+decided by the core's `report::jmp_plan` (verified). If no handler
 was installed, it aborts as upstream does.
 
 The simplified API (`png_image_*`) makes its own `png_struct` and
@@ -211,7 +207,7 @@ buffer in its frame and runs the Rust step. That struct is flagged, and
 does. The frames jumped over hold nothing with a destructor: the row
 buffer is a `LocalRow` (a block freed by its owner), palette copies are
 fixed arrays, and `safe_execute` asserts that the step's closure needs no
-drop. A C++ exception from the application's stdio stream stops at `csrc/call_out.c` (5.2). Decision of 2026-11-13, replacing the `SafeError` unwind of 2026-11-10.
+drop. A C++ exception from the application's stdio stream stops at `csrc/call_out.c` (5.2).
 
 The same C function catches the two errors upstream catches with a local
 `jmp_buf`: one raised while a creator allocates the struct
@@ -244,14 +240,12 @@ application's `malloc_fn` and `free_fn` when `png_set_mem_fn` or
 Six measured packages call the read creator and seven the write
 creator; which of them pass non-NULL hooks is not measured.
 
-**Decision (2026-11-06).** cg-libpng honours the hooks with upstream's
+**Decision.** cg-libpng honours the hooks with upstream's
 observable contract, or it refuses them. It never honours them in part.
 A hybrid, where the hooks serve only `png_malloc` and the library's own
 state stays on the Rust heap, would let a hook that counts or caps
 memory stop seeing what the library allocates, without an error.
-Another port took that trade for its parser, citing the cost of the
-alternative. Here parity with upstream is required, so the
-cost is paid.
+Parity with upstream is required, so the cost is paid.
 
 **What parity requires.** Upstream's `pngmem.c`, `png.c`, the manual and
 `pngvalid` set seven requirements:
@@ -270,7 +264,7 @@ cost is paid.
 them out. They call `free_fn` from `Drop`, inside Rust frames, and a
 hook that raises would jump over live destructors; 4.3 forbids that.
 They also abort on a NULL where R3 needs an error, and making every
-collection fallible is the multi-week refactor another port rejected.
+collection fallible is a multi-week refactor.
 
 **Design.** The rule of 4.3 extends to memory: the core never allocates.
 It computes what it needs and fills memory the fence gives it.
@@ -318,9 +312,9 @@ It computes what it needs and fills memory the fence gives it.
 | 1 | The hook context in the fence; `png_malloc`, `png_calloc`, `png_malloc_warn`, `png_free` and the `_default` forms; zlib trampolines; hook-served `png_struct` and `png_info` with the temporary struct | refused |
 | 2 | Rows and their table, `png_set_rows` and `png_data_freer` ownership, `png_free_data` of rows (2a, done for the rows `png_read_png` makes); the read row and chunk buffers (2b); the write row, filter and compression buffers (2c) | refused |
 | 3 | The `png_info` stores: text, sPLT, unknown chunks, iCCP, eXIf, pCAL, sCAL, the palette, hIST and tRNS arrays | refused |
-| 4 | The rest of the state; the core allocates nothing; the refusal goes (done 2026-11-12) | honoured |
+| 4 | The rest of the state; the core allocates nothing; the refusal goes (done) | honoured |
 
-**Stage 4 landed on 2026-11-12.** The creators and `png_set_mem_fn`
+**Stage 4 is done.** The creators and `png_set_mem_fn`
 honour the hooks, and ABI-007 is removed. Until then a non-NULL hook was
 refused.
 
@@ -407,7 +401,7 @@ functions in the third column.
 - **Consumers:** the consumers' own tests do not catch a wrong decode,
   so behaviour is held by the conformance suite. `ci/consumers.sh` runs
   Wolfi consumers (pngfix, pngcrush, libgd, GraphicsMagick, ImageMagick,
-  and the M3 consumers) over the PNG corpus instead, or, for the
+  and the others it lists) over the PNG corpus instead, or, for the
   consumers that write PNG and do not read it (cairo, ghostscript,
   poppler, qrencode, rrdtool), over inputs of their own, and compares what they write, byte for byte, with what they
   write on Wolfi's libpng, so a wrong decode or encode shows. A consumer's
@@ -421,28 +415,3 @@ functions in the third column.
   network access and build time, so they run in `consumers-upstream`, on
   request, and in `consumers-upstream-nightly`, daily, not in the
   `consumers` check.
-
-## 9. Milestones
-
-| Milestone | Scope | Status |
-|-----------|-------|--------|
-| M0 | Skeleton: workspace, CI, conformance deviations list, install | done |
-| M1 | The 107 exports that upstream's `pngtest`, `pnggetset`, `pngunknown` and `pngimage` call; more are added if a test needs them | done |
-| M2 | Full API parity: every export M1 did not add, including the simplified API (`png_image_*`) and `png_set_quantize`; memory-hook stages 0 to 4 (5.5), with `pngvalid` passing with its hooks | done |
-| M3 | Conformance testing: the `pngtest` run against the `libz.so.1` the image provides, and the consumer suites in `ci/consumers.sh` | first scope done; continues below |
-| M4 | Hardening | open |
-
-M3 continues with a consumer test library and the consumer benchmarks:
-
-- Conformance: more real programs run against both libraries in
-  `tests/consumers/<name>/`, with the same output required.
-- The consumers' own PNG tests, for libgd, PHP gd, libvips and cairo.
-- Benchmarks: a workload for each consumer in `bench/consumers/`, the
-  first reportable scorecard, the variance study of the bench VMs that
-  sets the scorecard's noise band, and the causes the exploration found
-  where cg-libpng was slower than libpng: the write path (done) and the
-  aarch64 read path (open).
-- Enablers: the consumer list, the consumers' packages, the pkg-config
-  files, the melange recipe and peak memory per case (all done).
-- The image harness: catalog images on cg-libpng, compared in an image
-  harness (open).

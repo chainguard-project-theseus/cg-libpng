@@ -5,7 +5,7 @@ Every deliberate, observable difference between cg-libpng and libpng
 that introduces the difference, and set its Status to `removed` when the
 difference goes away. A difference without an entry is a bug.
 
-The format is fixed so that an agent can turn an entry into a downstream
+The format is fixed so that a maintainer can turn an entry into a downstream
 patch, or into a decision that no patch is needed, without other context.
 
 ## Entry format

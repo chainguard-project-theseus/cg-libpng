@@ -89,8 +89,8 @@ construction, and "Residual unsafe" below covers it.
 | Out-of-bounds read or write, heap overflow | Safe Rust bounds checking; counts and lengths checked before use | CVE-2025-65018 (`png_image_finish_read`), CVE-2015-0973 (`png_read_IDAT_data`), CVE-2007-5266 (`png_set_iCCP`) |
 | Integer overflow, signedness, truncation | `overflow-checks = true` in release; `checked_*` and `try_from` for size arithmetic (S5) | CVE-2026-22801 (simplified write, stride truncation), CVE-2011-3045 (`png_inflate`) |
 | NULL dereference, divide by zero | Explicit checks, `Option` in safe code | CVE-2013-6954 (`png_do_expand_palette`), CVE-2011-3328 (`png_handle_cHRM`) |
-| Use after free, double free | Ownership | CVE-2019-7317 (`png_image_free`), CVE-2026-46675 (zlib input in `png_read_end`) |
-| Uninitialized memory | Safe Rust has none. The padding of `png_color_16`, `png_time`, `png_unknown_chunk`, `png_row_info`, `png_image`, `png_text` and `png_sPLT_t` is explicit fields that hold 0 in the values the library builds, so a caller that reads those structs as bytes sees zeros, as it does with upstream, whose structs are zeroed when made. A struct the application sets (`png_set_tRNS`, `png_set_bKGD`, `png_set_background`, `png_set_tIME`) is stored as given, as upstream stores it. | CVE-2008-1382 (zero-length unknown chunk), CVE-2009-0040 (free of an uninitialized pointer) |
+| Use after free, double free | Ownership | CVE-2019-7317 (`png_image_free`), CVE-2026-46675 (zlib input in `png_read_end`, https://github.com/pnggroup/libpng/security/advisories/GHSA-qvg3-h654-xq3j) |
+| Uninitialized memory | Safe Rust has none. The structs the library builds for C have their padding as explicit fields that hold 0, so a caller that reads them as bytes sees zeros, as it does with upstream, whose structs are zeroed when made. A struct the application sets is stored as given, as upstream stores it. | CVE-2008-1382 (zero-length unknown chunk), CVE-2009-0040 (free of an uninitialized pointer) |
 | Information disclosure by over-read | Bounds checking | CVE-2015-7981 (`png_convert_to_rfc1123`) |
 | Data races | No shared mutable state; one struct per thread | none recorded |
 
@@ -99,7 +99,7 @@ construction, and "Residual unsafe" below covers it.
 | Threat | Why Rust does not remove it | Where it is handled |
 |--------|-----------------------------|---------------------|
 | Pointer aliasing between `png_struct` and `png_info` | The C API hands out pointers (`png_get_PLTE`, `png_get_tRNS`, `png_get_hIST`) that callers pass back to the setters; the ownership rules are API design (CVE-2026-33416, CVE-2026-34757) | `docs/design.md` 4.4: `png_info` owns its data, setters copy; 21 of 53 measured consumers call these functions |
-| SIMD code | Intrinsics are `unsafe` (CVE-2026-33636, the Neon palette expansion) | None through M3 (design 2). If added at M4, it lives in the fence crate under S1 and S2 |
+| SIMD code | Intrinsics are `unsafe` (CVE-2026-33636, the Neon palette expansion) | None (design 2). If added, it lives in the fence crate under S1 and S2 |
 | The `longjmp` error path | Jumping over Rust frames is not something safe Rust expresses (CVE-2018-14048 is a crash in the C error path) | `docs/design.md` 4.3 and 5.3, S3 and S7: the core returns before the fence jumps; 42 of 53 measured consumers use the contract |
 | Leaks | Ownership prevents most, not all | Tests (the 5 leak CVEs are memory growth, not corruption) |
 | Unbounded work, missing limits | A loop can be written in safe Rust | The rules below |
@@ -124,7 +124,6 @@ All `unsafe` is in `cg-libpng-capi` (the fence): reading and writing
 caller memory through the pointers the C API passes, the C structs of
 the ABI, the `extern "C"` entry points, the callback trampolines, the
 calls into `libz.so.1`, and the call of the application's `longjmp`.
-Each milestone reports what it added.
 
 ## Out of scope
 

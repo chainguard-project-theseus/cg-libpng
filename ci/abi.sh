@@ -214,14 +214,64 @@ fi
 # --------------------------------------------------------------- C ABI tests
 echo "=== C ABI smoke tests ==="
 smoke="$RELEASE_DIR/abi-smoke"
+# Every program built here finds the library from its own place: its search
+# path is $ORIGIN, where the loader puts the program's own directory. The
+# release directory's name is not written there, since not every name can
+# be: a comma in it ends the -Wl option that carries it, and a colon ends
+# the search path's entry.
+# shellcheck disable=SC2016 # $ORIGIN is the loader's
+origin_rpath='-Wl,-rpath,$ORIGIN'
+# A file or a link at the program's place is removed first, so that the
+# program is a file of this release directory and no link to another place:
+# the linker writes through a link to a missing or an empty file, and the
+# program would look for the library from there. A directory at that place
+# is not removed: the link step fails on it.
+fresh_program() {
+  if [ -L "$1" ] || [ ! -d "$1" ]; then
+    rm -f "$1"
+  fi
+}
+fresh_program "$smoke"
 if ! cc -o "$smoke" "$REPO_ROOT/tests/abi/smoke.c" \
     -I "$REPO_ROOT/include/" \
-    -L "$RELEASE_DIR" -Wl,-rpath,"$RELEASE_DIR" \
+    -L "$RELEASE_DIR" "$origin_rpath" \
     -Wl,--no-as-needed -l:"$SONAME"; then
   fail "tests/abi/smoke.c does not compile and link against $SONAME"
 else
+  # env -i: the program's environment is PATH, the caller's LD_PRELOAD
+  # without the entries that are a build of $SONAME, and the caller's
+  # MALLOC_CONF, and nothing else of the caller's. A build of the library
+  # in LD_PRELOAD would have the program run on another library than the
+  # one it was just linked against, and so would LD_LIBRARY_PATH where the
+  # linker writes the search path above as RUNPATH, which the loader reads
+  # after that variable: the verdict would be the other library's. Another
+  # entry stays, since ci/challoc.sh and ci/challoc-matrix.sh preload the
+  # allocator into this script on purpose, and MALLOC_CONF is the setting
+  # of the matrix's hardened mode. env starts a shell that becomes the
+  # program, and not the program itself: env reads its arguments up to the
+  # command's name as NAME=VALUE wherever they have a =, so a program whose
+  # path has one would be taken for one more variable, and env would start
+  # nothing and exit 0.
+  preload=
+  if [ -n "${LD_PRELOAD:-}" ]; then
+    # The loader splits LD_PRELOAD at a space or a colon.
+    set -f
+    _ifs=$IFS
+    IFS=': '
+    for _entry in $LD_PRELOAD; do
+      if readelf -d "$_entry" 2>/dev/null | grep -qF "Library soname: [$SONAME]"; then
+        continue
+      fi
+      preload=${preload:+$preload:}$_entry
+    done
+    IFS=$_ifs
+    set +f
+  fi
+  set -- env -i PATH="$PATH"
+  [ -z "$preload" ] || set -- "$@" LD_PRELOAD="$preload"
+  [ -z "${MALLOC_CONF+set}" ] || set -- "$@" MALLOC_CONF="$MALLOC_CONF"
   rc=0
-  "$smoke" || rc=$?
+  "$@" /bin/sh -c 'exec "$0"' "$smoke" || rc=$?
   case $rc in
     0) pass "C ABI smoke tests" ;;
     77) skip abi-smoke "tests/abi/smoke.c has no checks yet" ;;
@@ -256,11 +306,12 @@ elif [ ! -d "$corpus/pngsuite" ]; then
   skip decode-comparison "$corpus/pngsuite not found"
 else
   decode_ours="$RELEASE_DIR/decode-ours"
+  fresh_program "$decode_ours"
   decode_ref="$RELEASE_DIR/decode-ref"
   files=$(cd "$corpus" && find pngsuite testpngs -name '*.png' | sort)
   if ! cc -o "$decode_ours" "$REPO_ROOT/tests/abi/decode.c" \
       -I "$REPO_ROOT/include/" \
-      -L "$RELEASE_DIR" -Wl,-rpath,"$RELEASE_DIR" \
+      -L "$RELEASE_DIR" "$origin_rpath" \
       -Wl,--no-as-needed -l:"$SONAME" ||
     ! cc -o "$decode_ref" "$REPO_ROOT/tests/abi/decode.c" \
       -I "$REPO_ROOT/include/" "$sys_lib"; then
@@ -291,11 +342,12 @@ elif [ ! -d "$corpus/pngsuite" ]; then
   skip encode-comparison "$corpus/pngsuite not found"
 else
   encode_ours="$RELEASE_DIR/encode-ours"
+  fresh_program "$encode_ours"
   encode_ref="$RELEASE_DIR/encode-ref"
   files=$(cd "$corpus" && find pngsuite testpngs -name '*.png' | sort)
   if ! cc -o "$encode_ours" "$REPO_ROOT/tests/abi/encode.c" \
       -I "$REPO_ROOT/include/" \
-      -L "$RELEASE_DIR" -Wl,-rpath,"$RELEASE_DIR" \
+      -L "$RELEASE_DIR" "$origin_rpath" \
       -Wl,--no-as-needed -l:"$SONAME" ||
     ! cc -o "$encode_ref" "$REPO_ROOT/tests/abi/encode.c" \
       -I "$REPO_ROOT/include/" "$sys_lib"; then
@@ -323,10 +375,11 @@ if [ ! -f "$sys_lib" ]; then
   skip call-order "$sys_lib not installed (libpng)"
 else
   order_ours="$RELEASE_DIR/order-ours"
+  fresh_program "$order_ours"
   order_ref="$RELEASE_DIR/order-ref"
   if ! cc -o "$order_ours" "$REPO_ROOT/tests/abi/order.c" \
       -I "$REPO_ROOT/include/" \
-      -L "$RELEASE_DIR" -Wl,-rpath,"$RELEASE_DIR" \
+      -L "$RELEASE_DIR" "$origin_rpath" \
       -Wl,--no-as-needed -l:"$SONAME" ||
     ! cc -o "$order_ref" "$REPO_ROOT/tests/abi/order.c" \
       -I "$REPO_ROOT/include/" "$sys_lib"; then
@@ -364,10 +417,11 @@ if [ ! -f "$sys_lib" ]; then
   skip late-setters "$sys_lib not installed (libpng)"
 else
   late_ours="$RELEASE_DIR/late-ours"
+  fresh_program "$late_ours"
   late_ref="$RELEASE_DIR/late-ref"
   if ! cc -o "$late_ours" "$REPO_ROOT/tests/abi/late.c" \
       -I "$REPO_ROOT/include/" \
-      -L "$RELEASE_DIR" -Wl,-rpath,"$RELEASE_DIR" \
+      -L "$RELEASE_DIR" "$origin_rpath" \
       -Wl,--no-as-needed -l:"$SONAME" ||
     ! cc -o "$late_ref" "$REPO_ROOT/tests/abi/late.c" \
       -I "$REPO_ROOT/include/" "$sys_lib"; then
@@ -418,10 +472,11 @@ if [ ! -f "$sys_lib" ]; then
   skip stale-input "$sys_lib not installed (libpng)"
 else
   stale_ours="$RELEASE_DIR/stale-input-ours"
+  fresh_program "$stale_ours"
   stale_ref="$RELEASE_DIR/stale-input-ref"
   if ! cc -o "$stale_ours" "$REPO_ROOT/tests/abi/stale_input.c" \
       -I "$REPO_ROOT/include/" \
-      -L "$RELEASE_DIR" -Wl,-rpath,"$RELEASE_DIR" \
+      -L "$RELEASE_DIR" "$origin_rpath" \
       -Wl,--no-as-needed -l:"$SONAME" ||
     ! cc -o "$stale_ref" "$REPO_ROOT/tests/abi/stale_input.c" \
       -I "$REPO_ROOT/include/" "$sys_lib"; then
@@ -453,10 +508,11 @@ if [ ! -f "$sys_lib" ]; then
   skip creation-error "$sys_lib not installed (libpng)"
 else
   create_ours="$RELEASE_DIR/create-ours"
+  fresh_program "$create_ours"
   create_ref="$RELEASE_DIR/create-ref"
   if ! cc -o "$create_ours" "$REPO_ROOT/tests/abi/create.c" \
       -I "$REPO_ROOT/include/" \
-      -L "$RELEASE_DIR" -Wl,-rpath,"$RELEASE_DIR" \
+      -L "$RELEASE_DIR" "$origin_rpath" \
       -Wl,--no-as-needed -l:"$SONAME" ||
     ! cc -o "$create_ref" "$REPO_ROOT/tests/abi/create.c" \
       -I "$REPO_ROOT/include/" "$sys_lib"; then
@@ -484,10 +540,11 @@ if [ ! -f "$sys_lib" ]; then
   skip memory-hooks "$sys_lib not installed (libpng)"
 else
   hooks_ours="$RELEASE_DIR/hooks-ours"
+  fresh_program "$hooks_ours"
   hooks_ref="$RELEASE_DIR/hooks-ref"
   if ! cc -o "$hooks_ours" "$REPO_ROOT/tests/abi/hooks.c" \
       -I "$REPO_ROOT/include/" \
-      -L "$RELEASE_DIR" -Wl,-rpath,"$RELEASE_DIR" \
+      -L "$RELEASE_DIR" "$origin_rpath" \
       -Wl,--no-as-needed -l:"$SONAME" ||
     ! cc -o "$hooks_ref" "$REPO_ROOT/tests/abi/hooks.c" \
       -I "$REPO_ROOT/include/" "$sys_lib"; then
@@ -537,10 +594,11 @@ if [ ! -f "$sys_lib" ]; then
   skip api-comparison "$sys_lib not installed (libpng)"
 else
   api_ours="$RELEASE_DIR/api-ours"
+  fresh_program "$api_ours"
   api_ref="$RELEASE_DIR/api-ref"
   if ! cc -o "$api_ours" "$REPO_ROOT/tests/abi/api.c" \
       -I "$REPO_ROOT/include/" \
-      -L "$RELEASE_DIR" -Wl,-rpath,"$RELEASE_DIR" \
+      -L "$RELEASE_DIR" "$origin_rpath" \
       -Wl,--no-as-needed -l:"$SONAME" ||
     ! cc -o "$api_ref" "$REPO_ROOT/tests/abi/api.c" \
       -I "$REPO_ROOT/include/" "$sys_lib"; then
@@ -581,10 +639,11 @@ if [ ! -f "$sys_lib" ]; then
 else
   cxx=${CXX:-c++}
   throw_ours="$RELEASE_DIR/throw-ours"
+  fresh_program "$throw_ours"
   throw_ref="$RELEASE_DIR/throw-ref"
   if ! "$cxx" -o "$throw_ours" "$REPO_ROOT/tests/abi/throw.cpp" \
       -I "$REPO_ROOT/include/" \
-      -L "$RELEASE_DIR" -Wl,-rpath,"$RELEASE_DIR" \
+      -L "$RELEASE_DIR" "$origin_rpath" \
       -Wl,--no-as-needed -l:"$SONAME" ||
     ! "$cxx" -o "$throw_ref" "$REPO_ROOT/tests/abi/throw.cpp" \
       -I "$REPO_ROOT/include/" "$sys_lib"; then

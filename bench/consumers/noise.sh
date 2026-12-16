@@ -14,6 +14,7 @@
 #     target/vm-out/<run>/amd64/consumers/consumers-x86_64.tsv
 set -eu
 
+unset CDPATH
 here=$(cd "$(dirname "$0")" && pwd)
 
 # --selftest: a planted null run with constant samples, whose intervals are

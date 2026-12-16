@@ -18,7 +18,8 @@
 #                 expected-failures file lists, each with a reason
 #                 ci/lib.sh's reason_problem accepts (an active ABI-nnn
 #                 entry, docs/abi/ABI-nnn.md, or TODO(#n)); a new entry
-#                 needs a maintainer (.github/codeowners.yaml).
+#                 needs the active ABI entry the same change adds, which a
+#                 maintainer approves (.chainguard/review-prompt.md).
 #
 # The two oracle runs are the oracle call (CONSUMER_RUN=oracle, outside the
 # fence), and the port run the fenced call (CONSUMER_RUN=fenced, inside it),

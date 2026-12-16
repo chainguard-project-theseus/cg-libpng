@@ -20,7 +20,7 @@ use crate::testutil::{chunk, read_struct, zlib_stored};
 /// The byte the dead stack is filled with.
 const STALE: u8 = 0xee;
 
-/// Fill the stack below the caller with `STALE`, as the reproducer's `mark` does: what the next calls leave unwritten in their frames reads back as this.
+/// Fill the stack below the caller with `STALE`: what the next calls leave unwritten in their frames reads back as this.
 #[inline(never)]
 fn poison_stack() {
     let mut dead = [STALE; 65536];

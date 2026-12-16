@@ -93,7 +93,7 @@ sanitize: ## the C ABI smoke test, tests/abi/api.c and tests/abi/callback_types.
 LINT_CI = $(wildcard .chainguard/ci)
 LINT_HANDOFF = $(and $(LINT_CI),$(wildcard docs/handoff.md))
 
-lint: ## rustfmt, clippy -D warnings, rustdoc -D warnings, zone check, unsafe budget, guard and FFI guard checks, core allocation check, the handoff, bootstrap and graduation checks where the files they read are present, on-request, ABI check, install link, melange helper and consumers driver fixture tests, the bench harness self-test, the copy-tree.sh tests, shellcheck, the ABI ledger and theorem file checks and the docs scripts' tests
+lint: ## rustfmt, clippy -D warnings, rustdoc -D warnings, zone check, unsafe budget, guard and FFI guard checks, core allocation check, the ci/lib.sh helper tests, the handoff, bootstrap and graduation checks where the files they read are present, on-request, ABI check, install link, melange helper and consumers driver fixture tests, the bench harness self-test, the copy-tree.sh tests, shellcheck, the check that every ci/*-test.sh is named in a check's command, the ABI ledger and theorem file checks and the docs scripts' tests
 	$(RUN) '$(CARGO) fmt --all --check \
 	  && $(CARGO) clippy --locked --workspace --all-targets -- -D warnings \
 	  && RUSTDOCFLAGS="-D warnings" $(CARGO) doc --locked --workspace --no-deps \
@@ -103,6 +103,7 @@ lint: ## rustfmt, clippy -D warnings, rustdoc -D warnings, zone check, unsafe bu
 	  && sh ci/lint-guard.sh \
 	  && sh ci/lint-ffi-guard.sh \
 	  && sh ci/lint-core-alloc.sh \
+	  && sh ci/lib-test.sh \
 	  $(if $(LINT_HANDOFF),&& sh ci/check-handoff.sh) \
 	  $(if $(LINT_CI),&& sh ci/bootstrap-check.sh) \
 	  $(if $(LINT_CI),&& sh ci/graduation.sh) \
@@ -118,6 +119,7 @@ lint: ## rustfmt, clippy -D warnings, rustdoc -D warnings, zone check, unsafe bu
 	  && sh ci/copy-tree-check.sh \
 	  $(LINT_EXTRA) \
 	  && sh ci/shellcheck.sh \
+	  && sh ci/self-tests-named.sh \
 	  && sh scripts/abi-ledger.sh --check \
 	  && sh scripts/theorems.sh --check \
 	  && sh scripts/docs-test.sh'
@@ -219,7 +221,7 @@ KANI_CRATES  ?= $(VERUS_CRATES)
 # /usr/share/proved-port (make/, templates/ and KIT) and VERUS_COUNT at a
 # counter built from the kit at that tag to run them (verus/README.md,
 # "Counter").
-PROVED_PORT_VERSION = 0.4.12
+PROVED_PORT_VERSION = 0.4.13
 PROVED_PORT_HOME ?= /usr/share/proved-port
 ifneq ($(wildcard $(PROVED_PORT_HOME)/make/proved-port.mk),)
 include $(PROVED_PORT_HOME)/make/proved-port.mk

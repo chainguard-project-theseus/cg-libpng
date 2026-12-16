@@ -7,6 +7,8 @@
 #   REPO_ROOT    the repository
 #   CB_DIR       bench/consumers (the workloads' data directories)
 #   CB_WORK      scratch and download cache, kept across runs
+#   CB_FAILED    the mark `die` leaves (below): a file in CB_WORK that
+#                run.sh made for this run, empty until `die` writes to it
 #   CB_TSV       the results file; every measurement appends one line
 #   CB_REPS      timed runs per library and case (the median is reported)
 #   CB_PERTURB   1: change the port's output before comparing (run.sh
@@ -16,17 +18,40 @@
 # with `measure WORKLOAD CASE CMD...`, or, for a server measured in
 # requests per second, with its own medians and `report` (README.md,
 # "Writing a workload"). `measure` and `report` refuse to run before
-# `prove` has passed. Each case also records its peak resident memory
+# `prove` has passed, and after any function here has stopped with `die`
+# (below). Each case also records its peak resident memory
 # (RSS) on each library, from the same timed runs: `measure` through
 # peakrss.c, a server workload with `hwm` before it stops the server
 # (README.md, "Peak memory").
 set -eu
 
-die() { echo "consumers: $*" >&2; exit 1; }
+# die MESSAGE: say why and stop. It also writes the message to
+# $CB_FAILED, which run.sh empties before each workload: a function here
+# that a workload calls inside a command substitution stops only the
+# substitution, and where the substitution is a command's argument
+# (`measure ... "$(fetch ...)"`) no shell looks at its status, so the
+# workload would go on with an empty word. `measure` and `report` refuse
+# to run while the file is not empty, and run.sh fails a workload that
+# leaves something in it, even one that ended with status 0. So a
+# workload cannot catch a failure here and go on. The mark is written
+# before the message, and a message that cannot be written is let go,
+# since `set -e` would stop `die` there. When the mark cannot be written,
+# `die` kills the workload's own shell ($$, also inside a substitution)
+# instead, with a signal no workload can ignore.
+die() {
+  if [ -n "${CB_FAILED:-}" ] && ! { echo "$*" >> "$CB_FAILED"; } 2> /dev/null; then
+    echo "consumers: $*" >&2 || :
+    echo "consumers: cannot write $CB_FAILED; stopping the workload" >&2 || :
+    kill -s KILL $$
+    exit 1
+  fi
+  echo "consumers: $*" >&2 || :
+  exit 1
+}
 
 : "${PORT_LIB:?run bench/consumers/run.sh through ci/bench.sh}"
 : "${CB_WORK:?run bench/consumers/run.sh through ci/bench.sh}"
-: "${CB_DIR:?}" "${CB_TSV:?}" "${CB_REPS:?}" "${REPO_ROOT:?}" "${BENCH_SONAME:?}"
+: "${CB_FAILED:?}" "${CB_DIR:?}" "${CB_TSV:?}" "${CB_REPS:?}" "${REPO_ROOT:?}" "${BENCH_SONAME:?}"
 CB_PERTURB=${CB_PERTURB:-0}
 # 1 once `prove` has passed in this workload. Not read from the
 # environment, so a parent cannot set it for the workload.
@@ -44,36 +69,97 @@ on() {
   esac
 }
 
+# sha256 FILE: FILE's sha256. sha256sum and cut run apart, each checked,
+# since a pipeline's status is only its last command's; a here-document
+# hands cut the line, so no third command can fail unseen.
+sha256() {
+  _s=$(sha256sum "$1") || return 1
+  cut -d' ' -f1 << EOF
+$_s
+EOF
+}
+
 # fetch URL SHA256 [NAME]: download once into $CB_CACHE, refuse other
-# bytes, and print the file's path.
+# bytes, and print the file's path. Take the path in an assignment of its
+# own (`f=$(fetch ...)`), never inside another command's arguments: a
+# shell stops at a failed substitution only in an assignment, and in
+# `measure ... "$(fetch ...)"` the program would run on an empty argument
+# (`measure` refuses it all the same, through the mark `die` leaves).
+# Every command that can fail is checked by hand: dash stops a failed
+# assignment inside the substitution before `die` leaves its mark, and
+# busybox sh does not stop at a failed command there, so the path printed
+# next would name no file, or the other bytes the cache held. The `rm` of
+# a download that is not kept may fail and is let go. A failed hash of
+# the cached file only fetches it again.
 fetch() {
-  f=$CB_CACHE/${3:-$(basename "$1")}
-  if [ ! -f "$f" ] || [ "$(sha256sum "$f" | cut -d' ' -f1)" != "$2" ]; then
+  f=${3:-}
+  [ -n "$f" ] || f=$(basename "$1") || die "fetch $1: basename failed"
+  f=$CB_CACHE/$f
+  if ! { [ -f "$f" ] && got=$(sha256 "$f") && [ "$got" = "$2" ]; }; then
     curl -sSfL --retry 3 -o "$f.part" "$1" || die "fetch $1 failed"
-    got=$(sha256sum "$f.part" | cut -d' ' -f1)
-    [ "$got" = "$2" ] || { rm -f "$f.part"; die "fetch $1: sha256 $got, want $2"; }
-    mv "$f.part" "$f"
+    got=$(sha256 "$f.part") ||
+      { rm -f "$f.part" || :; die "fetch $1: cannot hash the download"; }
+    [ "$got" = "$2" ] || { rm -f "$f.part" || :; die "fetch $1: sha256 $got, want $2"; }
+    mv "$f.part" "$f" || die "fetch $1: cannot move the download into $f"
   fi
-  echo "$f"
+  echo "$f" || die "fetch $1: cannot print the path"
 }
 
 # inits LIB CMD...: the paths the loader initialized $BENCH_SONAME from
-# while CMD ran on LIB. dlopen counts too.
+# while CMD ran on LIB. dlopen counts too. A failed `mktemp -d` is checked
+# by hand: `prove` calls this inside a command substitution, where busybox
+# sh does not stop at a failed command, and with an empty $_d the loader
+# would write its ld.<pid> files to /. The trace is read the same way:
+# one command at a time, each checked, since a pipeline's status is only
+# its last command's, and the directory is removed before a failure
+# stops the function, since dash and bash would stop at the failure and
+# leave it in TMPDIR. A failed `rm` stops it too: the directory, with
+# the loader's trace, would stay in TMPDIR. A program that ran without
+# leaving a trace reads as no path. The `.` keeps the newline that ends
+# sort's output, which a substitution drops. Under a relative TMPDIR the
+# path gets the working directory's in front: one that begins with a
+# hyphen would reach `cat` and `rm` as options, and a relative
+# LD_DEBUG_OUTPUT would follow a process of CMD's that changes its
+# directory. The kernel resolves the rest of it as mktemp's did, a `..`
+# after a symbolic link included, which a shell's `cd` would not. The `.`
+# after `pwd` keeps a newline that ends the directory's name, as above.
 inits() {
   _l=$1
   shift
-  _d=$(mktemp -d)
+  _d=$(mktemp -d) || die "inits: mktemp -d failed"
+  case $_d in
+    /*) ;;
+    *)
+      _a=$(pwd && echo .) || {
+        rmdir "./$_d" || :
+        die "inits: cannot find the working directory for its scratch directory $_d"
+      }
+      _a=${_a%.}
+      _d=${_a%?}/$_d
+      ;;
+  esac
   on "$_l" env LD_DEBUG=libs LD_DEBUG_OUTPUT="$_d/ld" "$@" > /dev/null 2>&1 < /dev/null || true
-  cat "$_d"/ld.* 2> /dev/null | sed -n "s/.*calling init: \(.*\/$BENCH_SONAME\)\$/\1/p" | sort -u
-  rm -rf "$_d"
+  _rc=0
+  _i=$(
+    set -- "$_d"/ld.*
+    [ -e "$1" ] || set -- /dev/null
+    cat "$@" > "$_d/trace" &&
+      sed -n "s/.*calling init: \(.*\/$BENCH_SONAME\)\$/\1/p" "$_d/trace" > "$_d/paths" &&
+      sort -u "$_d/paths" && echo .
+  ) || _rc=$?
+  rm -rf "$_d" || die "inits: cannot remove its scratch directory $_d"
+  [ "$_rc" = 0 ] || die "inits: reading the loader's trace failed"
+  printf %s "${_i%.}"
 }
 
 # prove CMD...: the swap is shown, not assumed. On the port, CMD loads
 # $BENCH_SONAME from $PORT_LIB only; on the reference, from anywhere else.
-# Sets CB_PROVED, which `measure` and `report` need.
+# Sets CB_PROVED, which `measure` and `report` need. A failed `inits` has
+# said why; the `exit` stops the workload where `set -e` does not, as in
+# a workload that calls `prove` in an if.
 prove() {
-  p=$(inits port "$@")
-  r=$(inits reference "$@")
+  p=$(inits port "$@") || exit 1
+  r=$(inits reference "$@") || exit 1
   [ -n "$p" ] && [ -z "$(echo "$p" | grep -v "^$PORT_LIB/")" ] ||
     die "prove: $1 did not load $BENCH_SONAME from $PORT_LIB only (got: ${p:-nothing})"
   case $r in
@@ -85,14 +171,26 @@ prove() {
 
 # proved WHAT: stop unless `prove` has passed in this workload. Without
 # it, a program that never loads the port (an RPATH, a static copy) would
-# run the reference on both sides and read about 1.00x.
+# run the reference on both sides and read about 1.00x. Stop too when a
+# function here has stopped with `die` before (above `die`): its output
+# was what this case was given, and is not there.
 proved() {
   [ "$CB_PROVED" = 1 ] || die "$1: the workload did not call prove, so nothing shows that the port was loaded"
+  if [ -s "$CB_FAILED" ]; then
+    die "$1: lib.sh stopped earlier in this workload, and the workload went on: $(head -n 1 "$CB_FAILED" 2> /dev/null || echo "(its message cannot be read)")"
+  fi
 }
 
-# median: the median of the numbers on stdin, one per line.
+# median: the median of the numbers on stdin, one per line. `sort` runs in
+# a command of its own and a failed one is checked by hand: at the head of
+# a pipeline its status would be lost, awk would print the median of the
+# lines it got, and a caller takes the median in a command substitution,
+# where busybox sh does not stop at a failed command. The `.` keeps the
+# newline that ends sort's output, which a substitution drops, so awk
+# reads what sort wrote.
 median() {
-  sort -g | awk '{ v[NR] = $1 }
+  _m=$(sort -g && echo .) || die "median: sort failed"
+  printf %s "${_m%.}" | awk '{ v[NR] = $1 }
     END { if (NR == 0) exit 1
       if (NR % 2) print v[(NR + 1) / 2]; else print (v[NR / 2] + v[NR / 2 + 1]) / 2 }'
 }
@@ -102,7 +200,7 @@ peakrss() {
   _p=$CB_WORK/peakrss
   if [ ! -x "$_p" ] || [ "$CB_DIR/peakrss.c" -nt "$_p" ]; then
     cc -O2 -o "$_p.tmp" "$CB_DIR/peakrss.c" || die "peakrss: build failed"
-    mv "$_p.tmp" "$_p"
+    mv "$_p.tmp" "$_p" || die "peakrss: cannot move the build into $_p"
   fi
   echo "$_p"
 }
@@ -128,9 +226,11 @@ hwm() {
 
 # kib_median: the median of the whole numbers on stdin, rounded to a
 # whole number (an even count's middle pair can end in .5), and never in
-# awk's exponent form.
+# awk's exponent form. `sort` runs in a command of its own and a failed
+# one is checked, as in `median`.
 kib_median() {
-  sort -n | awk '{ v[NR] = $1 }
+  _m=$(sort -n && echo .) || die "kib_median: sort failed"
+  printf %s "${_m%.}" | awk '{ v[NR] = $1 }
     END { if (NR == 0) exit 1
       m = (NR % 2) ? v[(NR + 1) / 2] : (v[NR / 2] + v[NR / 2 + 1]) / 2
       printf "%d\n", m + 0.5 }'
@@ -140,13 +240,28 @@ kib_median() {
 now() { date +%s%N; }
 
 # summary FILE: a short description of an output for the table: its one
-# line, or its line count and SHA-256 prefix.
+# line, or its line count and SHA-256 prefix. Each tool runs by itself,
+# checked by hand, and the message names it: at the head of a pipeline a
+# failed one would leave an empty count or hash and a status of 0, and an
+# empty count would fail the test below as an error, which `if` takes for
+# false. paste joins the lines into a new file beside FILE, which mktemp
+# makes, so no file of anyone's is overwritten; cut reads it, so the two
+# see the bytes they saw in a pipeline and no shell variable holds a long
+# line; rm removes it, also when paste or cut failed. The hash is ASCII,
+# so printf takes its first 12 characters. A caller takes the description
+# in an assignment of its own (`measure`), where the status is looked at.
 summary() {
-  n=$(wc -l < "$1" | tr -d ' ')
-  if [ "$n" -le 2 ]; then
-    paste -sd ' ' "$1" | cut -c1-40
+  _n=$(wc -l < "$1") || die "summary: wc failed on $1"
+  _n=${_n##* }
+  case $_n in "" | *[!0-9]*) die "summary: wc gave no line count for $1" ;; esac
+  if [ "$_n" -le 2 ]; then
+    _j=$(mktemp "$1.joined.XXXXXX") || die "summary: mktemp failed on $1"
+    paste -sd ' ' "$1" > "$_j" || { rm -f "$_j" || :; die "summary: paste failed on $1"; }
+    cut -c1-40 "$_j" || { rm -f "$_j" || :; die "summary: cut failed on $1"; }
+    rm -f "$_j" || die "summary: rm failed on $1"
   else
-    echo "$n lines, sha256 $(sha256sum "$1" | cut -c1-12)"
+    _h=$(sha256sum "$1") || die "summary: sha256sum failed on $1"
+    printf '%s lines, sha256 %.12s\n' "$_n" "$_h"
   fi
 }
 
@@ -215,7 +330,7 @@ measure() {
   : > "$d/$c.times.port"
   : > "$d/$c.rss.reference"
   : > "$d/$c.rss.port"
-  pk=$(peakrss)
+  pk=$(peakrss) || die "measure $w $c: no peakrss program"
   i=0
   while [ "$i" -lt "$CB_REPS" ]; do
     i=$((i + 1))
@@ -237,7 +352,16 @@ measure() {
       awk -v a="$t0" -v b="$t1" 'BEGIN { printf "%.4f\n", (b - a) / 1e9 }' >> "$d/$c.times.$l"
     done
   done
-  report "$w" "$c" s "$(median < "$d/$c.times.reference")" \
-    "$(median < "$d/$c.times.port")" "$(summary "$d/$c.reference")" \
+  # Each median, and the description of the output, in an assignment of
+  # its own, checked by hand, so a failed `median` or `summary` stops the
+  # workload here. In `report`'s arguments no shell looks at a
+  # substitution's status, and no shell stops at a failed assignment where
+  # the workload calls `measure` in a list or a condition, nor busybox sh
+  # where it calls it in a command substitution: a result line would be
+  # written without the figure or the description.
+  mref=$(median < "$d/$c.times.reference") || die "measure $w $c: no median of the reference's times"
+  mport=$(median < "$d/$c.times.port") || die "measure $w $c: no median of the port's times"
+  desc=$(summary "$d/$c.reference") || die "measure $w $c: no summary of the output"
+  report "$w" "$c" s "$mref" "$mport" "$desc" \
     "$d/$c.times.reference" "$d/$c.times.port" "$d/$c.rss.reference" "$d/$c.rss.port"
 }

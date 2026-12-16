@@ -46,20 +46,49 @@ if [ -z "$suite" ]; then
 fi
 
 runner=$REPO_ROOT/bench/$suite/run.sh
-if [ ! -f "$runner" ]; then
+known_suite() {
+  [ -f "$runner" ] && return 0
   echo "bench: unknown suite '$suite' (bench/ has: $(cd "$REPO_ROOT/bench" && ls -d -- */ 2> /dev/null | tr -d / | tr '\n' ' '))" >&2
   exit 1
-fi
+}
 case " $* " in
-  *" --selftest "*) exec sh "$runner" "$@" ;;
+  *" --selftest "*) known_suite; exec sh "$runner" "$@" ;;
 esac
 if [ "$TEMPLATE_MODE" -eq 1 ]; then
+  known_suite
   skip bench "template mode, no library to measure"
   exit 0
 fi
 
-sh "$REPO_ROOT/scripts/build.sh"
 PORT_LIB=$REPO_ROOT/target/bench/lib
+# A suite runs the port through LD_LIBRARY_PATH=$PORT_LIB, where the loader
+# ends an entry at a colon or a semicolon and reads a $ as the start of a
+# word it replaces ($ORIGIN, $LIB, $PLATFORM). No entry can carry one of
+# them, and the loader would then take another library, or Wolfi's, for
+# the port's, so such a path is refused before the build, every $ with it,
+# as ci/consumers.sh refuses its release directory. PORT_LIB lies under
+# the checkout whatever CARGO_TARGET_DIR is, so only another checkout
+# helps. A newline in the path is shown as \n, so the message stays one
+# line. The refusal comes before the suite is looked up: REPO_ROOT, from
+# ci/lib.sh's cd and pwd, has lost a newline that ends the checkout's
+# name, so under such a checkout no suite would be found. The path named
+# is the checkout's own, taken here with that newline kept, unless the
+# caller gave LIB_REPO_ROOT.
+case $PORT_LIB in
+  *[:\;\$]*)
+    _lib=$PORT_LIB
+    if [ -z "${LIB_REPO_ROOT:-}" ] && _co=$(cd "$(dirname "$0")/.." && pwd && echo .); then
+      _lib=${_co%?.}/target/bench/lib
+    fi
+    _rest=${_lib#"${_lib%%[:\;\$]*}"}
+    _shown=$(printf '%s.' "$_lib" | awk '{ printf "%s%s", (NR > 1 ? "\\n" : ""), $0 }')
+    # printf, not echo: dash's echo would read the \n as a newline.
+    printf '%s\n' "bench: the port's directory ${_shown%.} has a '${_rest%"${_rest#?}"}' in its path, which LD_LIBRARY_PATH cannot carry: the suites would not run on cg-libpng's library; use a checkout whose path has no colon, semicolon or \$" >&2
+    exit 1
+    ;;
+esac
+known_suite
+sh "$REPO_ROOT/scripts/build.sh"
 rm -rf "$PORT_LIB"
 mkdir -p "$PORT_LIB"
 cp -P "$RELEASE_DIR/$SONAME_FULL" "$PORT_LIB/"

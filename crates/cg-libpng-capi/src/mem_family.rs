@@ -5250,8 +5250,7 @@ fn an_unknown_chunk_reads_back_as_sent_whether_one_piece_or_several() {
 fn an_unknown_chunk_a_short_read_leaves_unwritten_is_zeros_not_the_allocators_bytes() {
     // The pool hook fills every block with 0xaa. A read function that
     // returns without writing the bytes it was asked for leaves the block as
-    // it was; the clear before each read makes that zeros, as the zeroed
-    // block was before the chunk was read in pieces.
+    // it was; the clear before each read makes that zeros.
     for n in [5, PIECE, PIECE + 1, 3 * PIECE + 17] {
         for user in [false, true] {
             SEEN.with(|s| s.borrow_mut().clear());
@@ -5272,7 +5271,7 @@ fn an_unknown_chunk_a_short_read_leaves_unwritten_is_zeros_not_the_allocators_by
 
 // ------------------------------------------------- rows made by png_read_png
 
-/// The file of the issue, 65 bytes: an IHDR of 1,000,000 by 2,200, 8-bit gray, an empty zlib stream for the image data, and IEND.
+/// A 65-byte file: an IHDR of 1,000,000 by 2,200, 8-bit gray, an empty zlib stream for the image data, and IEND.
 fn short_file_declaring_a_large_image() -> Vec<u8> {
     let mut header = ihdr(0, 0, 8, 0);
     header[1..4].copy_from_slice(&1_000_000u32.to_be_bytes()[1..]);
@@ -5312,7 +5311,7 @@ fn default_read_struct(src: &mut Source) -> (*mut PngStruct, *mut PngInfo) {
 /// The variable that makes `short_file_read_peak_in_a_child_process` measure.
 const PEAK_CHILD: &str = "CG_LIBPNG_PEAK_CHILD";
 
-/// The peak resident memory of `png_read_png` on the 65-byte file, on the default allocator, stays far below the 2.2 GB the rows would take if every page were touched. The read fails with "Not enough image data" and the rows stay made until the destroy, so the peak is the cost of making them. `VmHWM` belongs to the whole process, so the measurement runs alone in a child process, started by `png_read_png_does_not_make_the_rows_of_a_short_file_resident`, which sets `PEAK_CHILD`; without it this test returns at once.
+/// The peak resident memory of `png_read_png` on the 65-byte file, on the default allocator, grows by less than `BOUND_KB`, well under the 2.2 GB of the rows' full size. The read fails with "Not enough image data" and the rows stay made until the destroy, so the peak is the cost of making them. `VmHWM` belongs to the whole process, so the measurement runs alone in a child process, started by `png_read_png_does_not_make_the_rows_of_a_short_file_resident`, which sets `PEAK_CHILD`; without it this test returns at once.
 #[test]
 #[cfg_attr(miri, ignore = "the C setjmp")]
 fn short_file_read_peak_in_a_child_process() {
@@ -5392,7 +5391,7 @@ fn the_row_of(png: *mut PngStruct, info: *mut PngInfo) -> u8 {
     unsafe { at.read() }
 }
 
-/// The bits of a row's last byte that no pass writes are defined, on the default allocator and with memory hooks, whose blocks come back full of 0xaa: they read as 0, and `png_get_rows` and `png_write_png` pass the byte on whole.
+/// The bits of a row's last byte that no pass writes read as 0, on the default allocator and with memory hooks whose blocks come back full of 0xaa, and `png_get_rows` and `png_write_png` pass the byte on whole.
 #[test]
 #[cfg_attr(miri, ignore = "the C setjmp")]
 fn the_bits_past_the_end_of_a_row_are_zero_when_it_is_made() {
@@ -5433,7 +5432,7 @@ fn interlaced_zero_row(width: u32) -> Vec<u8> {
     png_of(header, &[], &[zlib_stored(&raw)])
 }
 
-/// On the default allocator the row's last byte is zero even when the allocator hands out a block that held other data. The row is 501 bytes (4001 pixels, 1 bit): the free-list words of a freed block sit in its first 16 bytes, so the last byte keeps the 0xaa the test wrote, and a `malloc` in place of the `calloc` returns it with its padding bits set.
+/// On the default allocator the row's last byte is zero when the allocator hands out a block that held other data. The row is 501 bytes (4001 pixels, 1 bit). The test fills blocks of that size with 0xaa and frees them; the free-list words sit in the first 16 bytes of a freed block, so the last byte of a reused block is still 0xaa.
 #[test]
 fn the_bits_past_the_end_of_a_row_are_zero_on_a_block_the_allocator_reuses() {
     const WIDTH: u32 = 4001;

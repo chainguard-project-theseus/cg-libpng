@@ -152,8 +152,7 @@ pub(crate) unsafe fn fresh_unknown_block(png_ptr: *mut PngStruct, n: usize) -> *
 
 /// Read `n` bytes of the chunk into `block`, from `fresh_unknown_block`, in
 /// pieces of `UNKNOWN_PIECE`, each cleared just before it is filled, so that
-/// a stream that ends early costs what arrived and no byte is read before it
-/// is written. The CRC runs over each piece.
+/// no byte is read before it is written. The CRC runs over each piece.
 ///
 /// # Safety
 /// `png_ptr` is a live read struct, `block` is `n` bytes from

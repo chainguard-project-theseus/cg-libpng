@@ -9,20 +9,28 @@
 #   ci/fuzz.sh replay                  — check, then replay all regression
 #                                        files
 #   ci/fuzz.sh smoke                   — replay + 20s per target
-#   ci/fuzz.sh diff SECONDS            — run the differential target
-#                                        (fuzz/diff/README.md) for SECONDS
+#   ci/fuzz.sh diff SECONDS            — check the differential crate,
+#                                        replay its regression files, then
+#                                        run its target for SECONDS
 #   ci/fuzz.sh nightly SECONDS         — run every target, SECONDS shared
 #                                        among them (fuzz-nightly)
 #
 # The targets are the files fuzz/fuzz_targets/<name>.rs (cargo-fuzz's
 # layout), each a [[bin]] <name> of fuzz/Cargo.toml, so there is no list to
-# keep here. `run all` gives each target the whole of SECONDS; `nightly`
+# keep here. The differential target is the one exception: it is a crate of
+# its own at fuzz/diff/ (fuzz/diff/fuzz_targets/differential.rs, a [[bin]]
+# of fuzz/diff/Cargo.toml, inputs in fuzz/diff/regressions/differential/).
+# What it finds can describe libpng bugs that upstream has not been told
+# about, so the public export leaves out all of fuzz/diff/. A differential
+# target in fuzz/ would be published, and leaving only its file out would
+# make fuzz/Cargo.toml name a file the copy does not have. So replay fails a
+# differential target or input in fuzz/. `run all` gives each target the whole of SECONDS; `nightly`
 # divides it, so the scheduled run fits its timeout however many targets
 # there are.
 #
 # With no fuzz targets, list says so, check, build, run, smoke and nightly
 # print SKIP, and replay prints SKIP while fuzz/regressions/ is empty, and
-# diff while there is no target named DIFF_TARGET. A regression input with
+# diff while fuzz/diff/ has no target named DIFF_TARGET. A regression input with
 # no target to replay it fails, so it cannot pass unchecked.
 #
 # Build, run and replay use libFuzzer on the stable toolchain, with no
@@ -32,29 +40,36 @@
 # assertions are on), a timeout or an out-of-memory. Linux only. Needs cargo
 # and a C++ compiler (libFuzzer), which the dev environment provides.
 #
-# The binaries and the working corpus live under target/fuzz.
+# The binaries and the working corpus live under target/fuzz, and the
+# differential crate's under target/fuzz-diff.
 set -eu
 
 . "$(dirname "$0")/lib.sh"
 
 
-FUZZ_DIR="$REPO_ROOT/fuzz"
-REGRESSIONS="$FUZZ_DIR/regressions"
-CORPUS="$FUZZ_DIR/corpus"
 # Read-only seed inputs: upstream's PNG files, which tests/upstream/src holds.
 SEEDS="$REPO_ROOT/tests/upstream/src/contrib/pngsuite $REPO_ROOT/tests/upstream/src/contrib/testpngs $REPO_ROOT/tests/upstream/src/contrib/testpngs/crashers $REPO_ROOT/tests/upstream/src/contrib/testpngs/png-3 $REPO_ROOT/tests/upstream/src/contrib/testpngs/badpal"
 
-WORK="$REPO_ROOT/target/fuzz"
-
-# The fuzz targets: one per fuzz/fuzz_targets/<name>.rs, on one line.
-TARGETS=$(for f in "$FUZZ_DIR"/fuzz_targets/*.rs; do
-  [ -f "$f" ] || continue
-  basename "$f" .rs
-done | paste -sd ' ' -)
-
 # The differential target, which compares cg-libpng with libpng
-# (fuzz/diff/README.md).
+# (fuzz/diff/README.md), and its crate.
 DIFF_TARGET=differential
+DIFF_CRATE=fuzz/diff
+
+# use_crate REL WORK: the fuzz crate at REPO_ROOT/REL is the one the commands
+# below work on, built under REPO_ROOT/target/WORK. TARGETS is one name per
+# REL/fuzz_targets/<name>.rs, on one line.
+use_crate() {
+  FUZZ_REL=$1
+  FUZZ_DIR=$REPO_ROOT/$1
+  REGRESSIONS=$FUZZ_DIR/regressions
+  CORPUS=$FUZZ_DIR/corpus
+  WORK=$REPO_ROOT/target/$2
+  TARGETS=$(for f in "$FUZZ_DIR"/fuzz_targets/*.rs; do
+    [ -f "$f" ] || continue
+    basename "$f" .rs
+  done | paste -sd ' ' -)
+}
+use_crate fuzz fuzz
 
 cmd="${1:-help}"
 [ $# -eq 0 ] || shift
@@ -72,7 +87,7 @@ has_target() {
 
 list_targets() {
   if [ -z "$TARGETS" ]; then
-    info "no fuzz targets in fuzz/fuzz_targets/"
+    info "no fuzz targets in $FUZZ_REL/fuzz_targets/"
     return 0
   fi
   for t in $TARGETS; do
@@ -84,14 +99,14 @@ list_targets() {
 # own workspace, which the lint check does not see.
 check_targets() {
   if [ -z "$TARGETS" ]; then
-    skip fuzz-check "no fuzz targets in fuzz/fuzz_targets/"
+    skip fuzz-check "no fuzz targets in $FUZZ_REL/fuzz_targets/"
     return 0
   fi
-  echo "=== Checking the fuzz crate ==="
+  echo "=== Checking the fuzz crate $FUZZ_REL ==="
   if cargo fmt --manifest-path "$FUZZ_DIR/Cargo.toml" --all --check; then
     pass "fuzz rustfmt"
   else
-    fail "fuzz rustfmt (cargo fmt --manifest-path fuzz/Cargo.toml --all)"
+    fail "fuzz rustfmt (cargo fmt --manifest-path $FUZZ_REL/Cargo.toml --all)"
   fi
   if CARGO_TARGET_DIR="$WORK" cargo clippy --locked \
     --manifest-path "$FUZZ_DIR/Cargo.toml" --all-targets -- -D warnings; then
@@ -125,7 +140,7 @@ target_bin() {
 
 build_targets() {
   if [ -z "$TARGETS" ]; then
-    skip fuzz-build "no fuzz targets in fuzz/fuzz_targets/"
+    skip fuzz-build "no fuzz targets in $FUZZ_REL/fuzz_targets/"
     return 0
   fi
   echo "=== Building fuzz targets ==="
@@ -140,7 +155,7 @@ run_target() {
 
   if [ "$target" = "all" ]; then
     if [ -z "$TARGETS" ]; then
-      skip fuzz-run "no fuzz targets in fuzz/fuzz_targets/"
+      skip fuzz-run "no fuzz targets in $FUZZ_REL/fuzz_targets/"
       return 0
     fi
     for t in $TARGETS; do
@@ -150,7 +165,7 @@ run_target() {
   fi
 
   if ! has_target "$target"; then
-    fail "unknown fuzz target '$target' (fuzz/fuzz_targets/: ${TARGETS:-none})"
+    fail "unknown fuzz target '$target' ($FUZZ_REL/fuzz_targets/: ${TARGETS:-none})"
     return 1
   fi
   case $seconds in
@@ -189,14 +204,25 @@ run_target() {
 replay_regressions() {
   # A failure is counted, and reported by finish below.
   check_targets || true
-  echo "=== Replaying regression files ==="
+  echo "=== Replaying regression files in $FUZZ_REL ==="
   replayed=0
   built=
-  # An input anywhere but fuzz/regressions/<target>/<file> would never replay.
+  # The differential target and its inputs belong in DIFF_CRATE, which the
+  # public copy leaves out (the header).
+  if [ "$FUZZ_REL" != "$DIFF_CRATE" ]; then
+    if [ -e "$FUZZ_DIR/fuzz_targets/$DIFF_TARGET.rs" ]; then
+      fail "$FUZZ_REL/fuzz_targets/$DIFF_TARGET.rs would be published: move it to $DIFF_CRATE/fuzz_targets/ (fuzz/diff/README.md)"
+    fi
+    if [ -e "$REGRESSIONS/$DIFF_TARGET" ]; then
+      fail "$FUZZ_REL/regressions/$DIFF_TARGET/ would be published: move it to $DIFF_CRATE/regressions/ (fuzz/diff/README.md)"
+    fi
+  fi
+  # An input anywhere but <crate>/regressions/<target>/<file> would never
+  # replay.
   if [ -d "$REGRESSIONS" ]; then
     misplaced=$(cd "$REGRESSIONS" && find . -type f ! -name .gitkeep ! -name 'README*' | sed 's|^\./||' | grep -v '^[^./][^/]*/[^/]*$' || true)
     for path in $misplaced; do
-      fail "regression input $path is not in fuzz/regressions/<target>/"
+      fail "regression input $path is not in $FUZZ_REL/regressions/<target>/"
     done
   fi
   for target_dir in "$REGRESSIONS"/*/; do
@@ -223,7 +249,7 @@ replay_regressions() {
     done
   done
   if [ "$replayed" -eq 0 ] && finish; then
-    skip fuzz-replay "no regression inputs in fuzz/regressions/"
+    skip fuzz-replay "no regression inputs in $FUZZ_REL/regressions/"
   fi
   finish
 }
@@ -240,7 +266,7 @@ nightly() {
     ''|*[!0-9]*) fail "SECONDS must be a number, got '$1'"; return 1 ;;
   esac
   if [ -z "$TARGETS" ]; then
-    skip fuzz-nightly "no fuzz targets in fuzz/fuzz_targets/"
+    skip fuzz-nightly "no fuzz targets in $FUZZ_REL/fuzz_targets/"
     return 0
   fi
   # SECONDS is the whole run's budget, builds included: build every target
@@ -275,11 +301,15 @@ case "$cmd" in
   smoke)   smoke ;;
   diff)
     if [ $# -ne 1 ]; then usage >&2; exit 2; fi
+    use_crate "$DIFF_CRATE" fuzz-diff
     if ! has_target "$DIFF_TARGET"; then
-      skip fuzz-diff "no differential target fuzz/fuzz_targets/$DIFF_TARGET.rs (fuzz/diff/README.md)"
+      skip fuzz-diff "no differential target $DIFF_CRATE/fuzz_targets/$DIFF_TARGET.rs (fuzz/diff/README.md)"
       exit 0
     fi
+    # A failed replay is counted: the run goes on, and finish reports it.
+    replay_regressions || true
     run_target "$DIFF_TARGET" "$1"
+    finish
     ;;
   nightly)
     if [ $# -ne 1 ]; then usage >&2; exit 2; fi

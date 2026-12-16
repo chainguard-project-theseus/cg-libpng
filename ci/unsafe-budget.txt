@@ -1,5 +1,5 @@
 # ci/unsafe-budget.txt: the production `unsafe {}` blocks of each file of
-# cg-libpng-capi's src/, a ratchet (ci/unsafe-budget.sh, CONTRIBUTING.md S1).
+# cg-libpng-capi's src/, a ratchet (ci/unsafe-budget.sh, AGENTS.md, Two zones).
 # One line per file that holds blocks: `<crate>/<module> <count>[  # reason]`,
 # with <module> the path below src/ without .rs; a file with no blocks has
 # no line. Rewrite it with `sh ci/unsafe-budget.sh --update`, never by
@@ -21,7 +21,7 @@ cg-libpng-capi/getters 58
 cg-libpng-capi/handlers 100
 cg-libpng-capi/header 19
 cg-libpng-capi/hookmem 4
-cg-libpng-capi/info_mem 19  # the rows of png_read_png come from calloc when the struct has no hooks: the hook test, calloc, the call to chunk_mem::alloc_zeroed, and the table and the rows each call the helper (#827)
+cg-libpng-capi/info_mem 19  # the rows of png_read_png come from calloc when the struct has no hooks: the hook test, calloc, the call to chunk_mem::alloc_zeroed, and the table and the rows each call the helper
 cg-libpng-capi/io 4
 cg-libpng-capi/keep 12
 cg-libpng-capi/lifecycle 53
@@ -38,7 +38,7 @@ cg-libpng-capi/simplified 62
 cg-libpng-capi/simplified_cmap 33
 cg-libpng-capi/simplified_read 47
 cg-libpng-capi/simplified_write 48
-cg-libpng-capi/tables 39  # `block` takes a table array uncleared from alloc_base when its caller writes every byte before reading one, or zeroed from alloc_zeroed: one block each, since clippy allows one unsafe operation per block (#874)
+cg-libpng-capi/tables 39  # `block` takes a table array uncleared from alloc_base when its caller writes every byte before reading one, or zeroed from alloc_zeroed: one block each, since clippy allows one unsafe operation per block
 cg-libpng-capi/transforms 30  # the decoder's tRNS alphas read for the alpha table, moved from rows (#673)
 cg-libpng-capi/util 14
 cg-libpng-capi/wbuf_mem 22

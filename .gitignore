@@ -2,4 +2,6 @@ target/
 **/target/
 fuzz/corpus/
 fuzz/artifacts/
+fuzz/diff/corpus/
+fuzz/diff/artifacts/
 dist/

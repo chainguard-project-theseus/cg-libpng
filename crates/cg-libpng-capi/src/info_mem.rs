@@ -67,10 +67,9 @@ unsafe extern "C" {
 }
 
 /// A block of `size` bytes, all zero, for the info: from `calloc` when the
-/// struct has no memory hooks, so the pages of a large block are the kernel's
-/// zero pages and become resident only when written; from the hooks, then
-/// cleared, when it has them, as the hooks have no zeroed allocation. NULL
-/// when the allocator refuses.
+/// struct has no memory hooks; from the hooks, then cleared, when it has
+/// them, as the hooks have no zeroed allocation. NULL when the allocator
+/// refuses.
 ///
 /// # Safety
 /// `png_ptr` is live, and the caller holds no value that needs a drop.
@@ -92,9 +91,7 @@ unsafe fn alloc_zeroed(png_ptr: *const PngStruct, size: usize) -> *mut u8 {
 /// leaves rows `png_free_data` frees.
 ///
 /// Every row is zero when made: the bits of a decoded row's last byte that
-/// no pass writes, and the rows not yet decoded, read as zero. On the default
-/// allocator the rows are zero pages, so an image whose data ends early
-/// leaves the rows it never reached non-resident.
+/// no pass writes, and the rows not yet decoded, read as zero.
 ///
 /// # Safety
 /// `png_ptr` and `info_ptr` are live, nothing else borrows the info, and the

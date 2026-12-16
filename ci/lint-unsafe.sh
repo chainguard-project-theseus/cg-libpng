@@ -240,7 +240,7 @@ expect "the pair with its cfgs swapped" refuse \
   '#![cfg_attr(verus_keep_ghost, forbid(unsafe_code))]' \
   '#![cfg_attr(not(verus_keep_ghost), deny(unsafe_code))]'
 expect "forbid under another cfg" refuse '#![cfg_attr(test, forbid(unsafe_code))]'
-# The list as Rust reads it (#3; the cases of another port's reader,
+# The list as Rust reads it (the cases of another port's reader,
 # then this reader's own).
 expect "after doc comments" ok '//! doc comment' '' '#![forbid(unsafe_code)]' 'fn x() {}'
 expect "a trailing comment" ok '#![forbid(unsafe_code)] // Zone S'
@@ -277,7 +277,7 @@ expect "a string continued" refuse '#![forbid(missing_docs, reason = "a \' '  un
 expect "a string across lines" refuse '#![forbid(missing_docs, reason = "a' '  unsafe_code ")]'
 expect "a reason wrapped across lines" refuse '#![forbid(unsafe_code, reason = "a \' '  b")]'
 expect "inside a string across lines" refuse '#![doc = "a' '#![forbid(unsafe_code)]' '"]'
-# The Verus pair as the same reader reads it (#60).
+# The Verus pair as the same reader reads it.
 expect "the pair with trailing whitespace" ok "$pair_forbid  " "$pair_deny	"
 expect "the pair after a one-line block comment" ok '/* block comment */' "$pair_forbid" "$pair_deny"
 expect "the pair after a block doc comment" ok '/*!' ' * Crate docs.' ' */' "$pair_forbid" "$pair_deny"
@@ -287,5 +287,30 @@ expect "the pair's forbid inside a block comment" refuse '/*' "$pair_forbid" '*/
 expect "the pair's deny inside a block comment" refuse "$pair_forbid" '/*' "$pair_deny" '*/'
 expect "the pair with a trailing comment" refuse "$pair_forbid // Zone S" "$pair_deny // Zone S"
 expect "the pair inside a string across lines" refuse '#![doc = "a' "$pair_forbid" "$pair_deny" '"]'
+
+# The root Cargo.toml takes every directory under crates/ as a member: a
+# copy of it, with two crates planted under crates/ that no line of it
+# names, has exactly those two as members.
+# An absolute path with its links resolved, as cargo prints the members,
+# also when TMPDIR is relative or a link.
+ws=$(cd "$plant" && pwd -P)/ws
+for c in zz-one zz-two; do
+  mkdir -p "$ws/crates/$c/src"
+  printf '%s\n' '[package]' "name = \"$c\"" 'version = "0.0.0"' 'edition.workspace = true' \
+    '' '[lints]' 'workspace = true' > "$ws/crates/$c/Cargo.toml"
+  : > "$ws/crates/$c/src/lib.rs"
+done
+cp "$REPO_ROOT/Cargo.toml" "$ws/Cargo.toml"
+if _members=$(cd "$ws" && cargo metadata --no-deps --format-version 1 --offline \
+  | grep -o '"manifest_path":"[^"]*"' | sed 's/^"manifest_path":"//; s/"$//' | sort | tr '\n' ' '); then
+  _want="$ws/crates/zz-one/Cargo.toml $ws/crates/zz-two/Cargo.toml "
+  if [ "$_members" = "$_want" ]; then
+    pass "self-test: a crate planted under crates/ is a member without a line in Cargo.toml"
+  else
+    fail "self-test: crates planted under crates/: members = '$_members', want = '$_want'"
+  fi
+else
+  fail "self-test: cargo metadata failed on the planted workspace"
+fi
 
 finish

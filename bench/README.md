@@ -14,16 +14,15 @@ Performance benchmarks comparing cg-libpng against libpng
 
 ## Benchmark suites
 
-Every port has the consumer suite. It is the one that decides release
-readiness:
+The consumer suite decides release readiness:
 
 | Suite | What it measures | How to run |
 |-------|-----------------|------------|
 | `consumers` | Wolfi programs that use libpng, on their critical paths, timed on Wolfi's libpng and on cg-libpng, with identical output required ([`consumers/README.md`](consumers/README.md)) | `make bench-vm PROJECT=<gcp-project>` |
 
-A port adds its own suites beside it, for the library's internals and to
+Two suites of its own sit beside it, for the library's internals and to
 explain a consumer number (`bench/<suite>/run.sh`, run with
-`make bench NAME=<suite>`). cg-libpng has two suites of its own:
+`make bench NAME=<suite>`):
 
 | suite | what it measures | how to run |
 |-------|------------------|------------|
@@ -36,7 +35,7 @@ explain a consumer number (`bench/<suite>/run.sh`, run with
 times cg-libpng against Wolfi's libpng, and fails where the two
 libraries' outputs differ. `make bench` runs it on this machine
 (through `ci/bench.sh`), and so does the on-request `bench` CI check on
-amd64 and arm64 (label a pull request `ci/run:bench`). Both print SKIP
+amd64 and arm64. Both print SKIP
 until `bench/run.sh` exists. `make bench NAME=<suite>` runs
 `bench/<suite>/run.sh` instead (`ci/bench.sh --suite <suite>`).
 

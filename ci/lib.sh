@@ -7,6 +7,12 @@ set -eu
 
 # ------------------------------------------------------------------- paths
 
+# No CDPATH of the caller's, here or in a script that sources this file:
+# with one, cd looks a relative directory up under its entries first and
+# writes the directory it found to stdout, so $(cd DIR && pwd) would hold
+# two lines, or name a directory of another tree (ci/lib-test.sh).
+unset CDPATH
+
 # The repository is the directory above the one of the script that sources
 # this file (ci/, bench/, scripts/). A script that lies deeper, as a
 # consumer's tests/consumers/<name>/run.sh, names the repository in
@@ -96,13 +102,41 @@ finish() { [ "$fail_count" -eq 0 ]; }
 # set for each line of B. B goes through a temporary file, since a list (a
 # library's exports) can outgrow what an argument or environment string may
 # hold. The status is awk's, so a caller that assigns the output
-# (x=$(with_list ...)) stops under set -e when awk fails.
+# (x=$(with_list ...)) stops under set -e when awk fails. Where the file
+# cannot be made (a TMPDIR that names no directory, or one the user cannot
+# write to) or B cannot be written to it (a full filesystem), the function
+# says so on stderr and returns 1 before awk runs: set -e does not stop it
+# inside a command substitution in every shell, and awk would read A
+# alone, as B, and print nothing, so only_in would report no difference.
+# Under a relative TMPDIR the file's path is relative too, and begins with
+# TMPDIR's text: as an operand, awk would read a path such as
+# a=b/tmp.XXXXXX as an assignment, not a file, and take A, from stdin, as
+# B, and rm would read one that begins with a dash as options. So awk
+# reads B by the name in its environment, where no text is an assignment,
+# and rm gets -- before it. Neither adds to the path, which may already be
+# as long as the system takes. A list awk cannot open ends it with status
+# 2 before it reads A.
 with_list() {
-  _list=$(mktemp)
-  printf '%s\n' "$1" >"$_list"
+  _list=$(mktemp) || {
+    echo "with_list: mktemp failed: no temporary file for the list" >&2
+    return 1
+  }
+  printf '%s\n' "$1" >"$_list" || {
+    rm -f -- "$_list"
+    echo "with_list: cannot write the list to $_list" >&2
+    return 1
+  }
   _rc=0
-  printf '%s\n' "$3" | awk 'NR == FNR { s[$0] = 1; next } '"$2" "$_list" - || _rc=$?
-  rm -f "$_list"
+  printf '%s\n' "$3" | WITH_LIST_FILE=$_list awk '
+    BEGIN {
+      while ((_wl_r = (getline _wl_line < ENVIRON["WITH_LIST_FILE"])) > 0) s[_wl_line] = 1
+      if (_wl_r < 0) {
+        print "with_list: awk cannot read the list in " ENVIRON["WITH_LIST_FILE"] | "cat >&2"
+        exit 2
+      }
+    }
+    '"$2" || _rc=$?
+  rm -f -- "$_list"
   return "$_rc"
 }
 
@@ -111,6 +145,178 @@ with_list() {
 only_in() {
   _only=$(with_list "$2" 'NF && !($0 in s)' "$1") || return
   [ -z "$_only" ] || printf '%s\n' "$_only" | sort -u
+}
+
+# ------------------------------------------------------------ filesystems
+
+# noexec_dir [MOUNTS [MOUNTINFO]]: make a directory on a filesystem that is
+# mounted noexec, and print its path; status 1, with nothing made, when MOUNTS
+# names no such filesystem whose mount point this user can write to. MOUNTS is
+# /proc/mounts and MOUNTINFO /proc/self/mountinfo, or files of such lines that
+# a test of this function gives (ci/lib-test.sh). Only a tmpfs, ext2 to ext4,
+# xfs and btrfs count, so that a test plants nothing on a filesystem of another
+# kind: the kernel's own interfaces (proc, sysfs, the cgroup ones) take no
+# file, or make something else of a new directory, and a vfat, as a boot
+# partition is, need not show the x bits that chmod sets and takes no backslash
+# in a name. The directory is probed: a script in it, made executable, does not
+# run. It is for a test of what a script does with the programs it writes there
+# (the tests of the scripts' stand-ins), and the caller removes it.
+# For root, who may write on every filesystem that is not mounted read-only, a
+# mount point counts only where it, or a directory above it in its path as
+# written on the same filesystem, lets every user write in it and look it up
+# and has the sticky bit, as /dev/shm and /tmp do: so a test run as root plants
+# nothing on a filesystem of the system, such as a /run mounted noexec, where
+# no other user could. The walk up stops at the first directory on another
+# filesystem: a sticky /tmp above a private mount at /tmp/private/cache does
+# not make that mount one others may write on. Nor does it pass a directory
+# that MOUNTINFO names as a mount point, as the system's own mounts are: such a
+# one counts only by its own mode, so a bind mount from a sticky /tmp, on the
+# same filesystem, counts no more than a mount of its own (where MOUNTINFO
+# cannot be read, every one is taken for such). Every directory on the mount
+# point's own path, from it up to / itself, must let every user look it up: a
+# sticky mount below a private directory is not one others reach. The walk up
+# is for the lists of directories below a directory this function made that the
+# tests give. A user whose id fails or gives no number is taken for root.
+# The function runs in a subshell of its own, whose traps remove the
+# directory it made where a signal ends it before it has printed the path:
+# dash and busybox sh would not, and the caller does not know the path yet.
+# mktemp runs where those signals are ignored, so that it prints the path
+# of what it made and the trap, which runs once the substitution has ended,
+# finds it. A signal does not stop that mktemp: it makes one directory and
+# ends, and the signal ends noexec_dir after it.
+noexec_dir() (
+  _nx_mounts=${1:-/proc/mounts}
+  _nx_info=${2:-/proc/self/mountinfo}
+  _nx_nl='
+'
+  _nx_tab=$(printf '\t')
+  [ -r "$_nx_mounts" ] || return 1
+  _nx_dir=
+  trap '[ -z "$_nx_dir" ] || rm -rf "$_nx_dir"; exit 129' HUP
+  trap '[ -z "$_nx_dir" ] || rm -rf "$_nx_dir"; exit 130' INT
+  trap '[ -z "$_nx_dir" ] || rm -rf "$_nx_dir"; exit 143' TERM
+  _nx_root=
+  _nx_uid=$(id -u 2>/dev/null) || _nx_uid=
+  case $_nx_uid in '' | *[!0-9]* | 0) _nx_root=yes ;; esac
+  while read -r _nx_dev _nx_at _nx_type _nx_opts _nx_rest; do
+    case ,$_nx_opts, in *,noexec,*) ;; *) continue ;; esac
+    case $_nx_type in tmpfs | ext[234] | xfs | btrfs) ;; *) continue ;; esac
+    # A space, a tab, a newline and a backslash in a mount point are written
+    # as a backslash and the character's three octal digits. For %b, printf
+    # reads a code that has a 0 before its digits, and only then leaves a
+    # digit of the name that follows the code alone: so sed puts the 0
+    # there. The full stop keeps a newline at the end of the name, which a
+    # command substitution would drop.
+    case $_nx_at in
+      *\\*)
+        _nx_at=$(printf '%s\n' "$_nx_at" | sed 's/\\\([0-7][0-7][0-7]\)/\\0\1/g')
+        _nx_at=$(printf '%b.' "$_nx_at")
+        _nx_at=${_nx_at%.}
+        ;;
+    esac
+    if [ ! -d "$_nx_at" ] || [ ! -w "$_nx_at" ]; then continue; fi
+    if [ -n "$_nx_root" ]; then
+      _nx_up=$_nx_at _nx_shared=
+      _nx_fs=$(stat -L -c %d "$_nx_at" 2>/dev/null) || _nx_fs=
+      # The mount point's own path, as MOUNTINFO writes one in its fifth
+      # field: the full stop keeps a newline at its end, and the newline
+      # printf adds keeps it for sed, which reads one as a line's end.
+      _nx_alone=
+      _nx_phys=
+      if _nx_key=$(cd -P -- "$_nx_at" && pwd -P && echo .); then
+        _nx_key=${_nx_key%.}
+        _nx_phys=${_nx_key%"$_nx_nl"}
+        _nx_key=$(printf '%s\n' "$_nx_phys" | sed -e ':a' -e '$!N' -e '$!ba' \
+          -e 's/\\/\\134/g' -e 's/ /\\040/g' -e "s/$_nx_tab/\\\\011/g" -e 's/\n/\\012/g')
+        if _NX_KEY=$_nx_key awk '$5 == ENVIRON["_NX_KEY"] { f = 1 } END { exit !f }' "$_nx_info" 2>/dev/null; then
+          _nx_alone=yes
+        else
+          [ "$?" -eq 1 ] || _nx_alone=yes
+        fi
+      else
+        _nx_alone=yes
+      fi
+      while [ -n "$_nx_up" ] && [ -n "$_nx_fs" ]; do
+        [ "$(stat -L -c %d "$_nx_up" 2>/dev/null)" = "$_nx_fs" ] || break
+        if [ -n "$(find "$_nx_up" -prune -type d -perm -1003 2>/dev/null)" ]; then
+          _nx_shared=yes
+          break
+        fi
+        [ -z "$_nx_alone" ] || break
+        case $_nx_up in */*) _nx_up=${_nx_up%/*} ;; *) _nx_up= ;; esac
+      done
+      _nx_p=$_nx_phys
+      [ -n "$_nx_p" ] || _nx_shared=
+      while [ -n "$_nx_shared" ] && [ -n "$_nx_p" ]; do
+        [ -n "$(find "$_nx_p" -prune -perm -0001 2>/dev/null)" ] || _nx_shared=
+        case $_nx_p in
+          / | [!/]*) _nx_p= ;;
+          *)
+            _nx_p=${_nx_p%/*}
+            _nx_p=${_nx_p:-/}
+            ;;
+        esac
+      done
+      [ -n "$_nx_shared" ] || continue
+    fi
+    _nx_dir=$(trap '' HUP INT TERM; mktemp -d "$_nx_at/noexec.XXXXXX" 2>/dev/null) || continue
+    if { printf '#!/bin/sh\n' >"$_nx_dir/probe" && chmod u+x "$_nx_dir/probe"; } 2>/dev/null \
+        && ! "$_nx_dir/probe" >/dev/null 2>&1 </dev/null; then
+      rm -f "$_nx_dir/probe"
+      printf '%s\n' "$_nx_dir"
+      return 0
+    fi
+    rm -rf "$_nx_dir"
+    _nx_dir=
+  done <"$_nx_mounts"
+  return 1
+)
+
+# ------------------------------------------------------------ an sh on PATH
+
+# blind_sh FILE: write FILE, a program for a test to put first on PATH under
+# the name sh: an sh that does not find what lies below the directory
+# $BLIND_BELOW, which whoever calls it exports. It starts the first sh
+# after itself on PATH that can be started, as a shell that is asked for sh
+# does, with its own arguments and with a PATH that has not the entries
+# below $BLIND_BELOW; an sh below that directory is not started either.
+# Its status is 127 where no sh after it can be started, and where it was
+# not found on PATH itself. An entry is its own where it is the
+# directory of $0 as written, or where its sh is the same file as $0: so
+# it finds itself through an empty or a relative entry too, where $0 is
+# sh or ./sh, and an entry that names its directory again under another
+# name is not one after it. Each sh is tried with `-c :` first: one with
+# its x bits on a filesystem mounted noexec cannot be started, and busybox
+# sh and dash still name it for `command -v`. An entry of PATH is read
+# whole, as a directory's name: busybox sh and dash pass over one with
+# %builtin or %func in it, so where PATH has such an entry they may start
+# another sh than this one does. The colon after $PATH lets the first loop
+# end, and keeps an empty entry at its end. It is for a test of what a
+# script does where the shell it is started in finds a program and the sh
+# that runs its commands does not (the tests of the scripts' stand-ins).
+blind_sh() {
+  cat >"$1" <<'EOF'
+#!/bin/sh
+_all=$PATH: _kept= _after= _past=
+while [ -n "$_all" ]; do
+  _d=${_all%%:*} _all=${_all#*:}
+  case $_d in "${BLIND_BELOW:?}"/*) continue ;; esac
+  _kept=$_kept$_d:
+  if [ "$_d" = "${0%/*}" ] || [ "${_d:-.}/sh" -ef "$0" ]; then
+    _past=yes
+  elif [ -n "$_past" ]; then
+    _after=$_after$_d:
+  fi
+done
+PATH=${_kept%:}
+while [ -n "$_after" ]; do
+  _d=${_after%%:*} _after=${_after#*:}
+  "${_d:-.}/sh" -c : >/dev/null 2>&1 </dev/null || continue
+  exec "${_d:-.}/sh" "$@"
+done
+exit 127
+EOF
+  chmod +x "$1"
 }
 
 # ----------------------------------------------------------- unsafe blocks

@@ -30,7 +30,8 @@
 # The two calls share CONSUMER_WORK, where the first leaves what the second
 # needs. A consumer passes when its fenced call ends with status 0 and no
 # process tripped. REFERENCE_LIB names Wolfi's library when it is not
-# /usr/lib/libpng16.so.16.
+# /usr/lib/libpng16.so.16; a relative name is taken from the directory the
+# driver is started in.
 #
 # A run.sh that cannot run its suite here (no interpreter, no package)
 # writes its reason to $CONSUMER_WORK/skipped and ends with status 0, in
@@ -48,6 +49,11 @@
 # run does not prove which library was loaded: that fails with
 # FENCE_REQUIRED=1, which the check definition sets, and prints SKIP for the
 # fence elsewhere.
+#
+# A release directory whose path has a colon, a semicolon or a $ (in
+# CARGO_TARGET_DIR, or in the checkout's path) fails before anything is
+# built: LD_LIBRARY_PATH cannot carry it, and the fenced call would not run
+# on cg-libpng's library.
 #
 # ci/consumers-test.sh holds this file to toy consumers in a planted tree.
 #
@@ -83,6 +89,16 @@ consumers_dir="$REPO_ROOT/$consumers_rel"
 work_root=$TARGET_DIR/${consumers_rel##*/}
 lib_dir="$RELEASE_DIR"
 ref_lib=${REFERENCE_LIB:-/usr/lib/$SONAME}
+# A relative REFERENCE_LIB is relative to the directory the driver is
+# started in, and is named from the root from here on: each run.sh is
+# called in its own directory, where the same words would be another
+# file's, and the fence would hide nothing there.
+case $ref_lib in
+  /*) ;;
+  *) ref_lib=$PWD/$ref_lib ;;
+esac
+REFERENCE_LIB=$ref_lib
+export REFERENCE_LIB
 
 # The consumers: each directory of the tree with a run.sh. A
 # directory without one would be a consumer that never runs; common/ is for
@@ -164,6 +180,22 @@ if [ -z "$selected" ]; then
   skip consumers "no consumers in $consumers_rel/"
   exit 0
 fi
+
+# The fenced call names the release directory in LD_LIBRARY_PATH, where the
+# loader ends an entry at a colon or a semicolon and reads a $ as the start
+# of a word it replaces ($ORIGIN, $LIB, $PLATFORM). No entry can carry one
+# of them, and a path with one would leave the consumers on another library
+# or on Wolfi's, so such a path is refused before the build. The driver
+# refuses every $, also one the loader would leave as it is. A newline in
+# the path is shown as \n, so the FAIL line stays one line.
+case $lib_dir in
+  *[:\;\$]*)
+    _rest=${lib_dir#"${lib_dir%%[:\;\$]*}"}
+    _shown=$(printf '%s.' "$lib_dir" | awk '{ printf "%s%s", (NR > 1 ? "\\n" : ""), $0 }')
+    fail "the release directory ${_shown%.} has a '${_rest%"${_rest#?}"}' in its path, which LD_LIBRARY_PATH cannot carry: the fenced call would not run on cg-libpng's library; give CARGO_TARGET_DIR, or the checkout, a path without a colon, a semicolon or a \$"
+    exit 1
+    ;;
+esac
 
 # The library, once; a failed build stops here with cargo's own error.
 sh "$REPO_ROOT/scripts/build.sh"

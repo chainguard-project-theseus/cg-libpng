@@ -1,9 +1,6 @@
 # Melange Packaging
 
-Draft Wolfi package for cg-libpng, built from the tree it sits in. The
-shipping path is the `memory-safe/` directory of the Chainguard package
-repository, as for zlib-rs: opt-in first, then the catalog default once the
-gates pass.
+Wolfi package recipe for cg-libpng, built from the tree it sits in.
 
 ## Subpackages
 
@@ -18,7 +15,7 @@ two:
 | cg-libpng-dev | `usr/include/libpng16/` (`png.h`, `pngconf.h`, `pnglibconf.h`, and the `LICENSE` text) and the links `usr/include/*.h`, `usr/lib/libpng16.so`, `usr/lib/libpng.so`, `usr/lib/pkgconfig/libpng16.pc` and `libpng.pc`, `usr/bin/libpng16-config` and `libpng-config` | `libpng-dev` |
 
 Not replaced: `libpng`, `libpng-utils`, `libpng-doc` and `libpng-static`
-(`libpng.a`, which cg-libpng does not provide through M3: `docs/design.md`).
+(`libpng.a`, which cg-libpng does not provide: `docs/design.md`).
 
 The library package provides `so:libpng16.so.16=16` and `libpng16-16=1.6.59`.
 The development package provides `libpng-dev=1.6.59`, and `pc:libpng`,
@@ -53,36 +50,14 @@ Wolfi's `libpng16-16` and `libpng-dev`. The outputs stay under
 `target/melange/`. `ci/melange-test.sh` holds the script's helpers to
 fixtures (the `melange-tests` lint check).
 
-## From draft to real package
+## Version scheme and provides
 
-The package repository's recipe starts as a copy of `cg-libpng.yaml`.
-Steps 2 to 6 are what only the recipe there can do; the draft's header has
-their detail, in the same order:
-
-1. **Gate**: All CI checks pass, consumer tests pass, install-check and the
-   `melange` check pass.
-2. **Source**: Replace the local tree with `git-checkout` of this
-   repository at the release tag (the commented block in the draft).
-3. **Names**: `cg-libpng` and `cg-libpng-dev` here; the package repository
-   sets the final Wolfi names.
-4. **Provides**: The draft follows zlib-rs's conventions in the package
-   repository (`no-provides`, explicit `so:libpng16.so.16=16`,
-   `provider-priority`, `replaces`), with the package at cg-libpng's own
-   version.
-5. **Pipelines**: Use Wolfi's standard build conventions and auto-update,
-   with the supply-chain items of the draft's header.
-6. **Tests**: Add the package repository's `memsafe-lib-check`.
-7. **Submit**: Open a PR to the package repository's `memory-safe/`
-   directory.
-
-## Open questions
-
-- Version scheme: the draft's `package.version` is cg-libpng's own
-  (0.1.1), and the packages provide the names they replace at libpng's
+- Version scheme: the draft's `package.version` is cg-libpng's own,
+  and the packages provide the names they replace at libpng's
   1.6.59. Wolfi's `libpng` depends on
   `libpng16-16=1.6.59-rN`, which a provide at `1.6.59` does not satisfy, so
   installing `libpng` by name brings Wolfi's library.
-- Provides or replaces: both, as above.
+- Provides and replaces: both, as above.
 - Priority: 200, so that these packages win the choice of provider.
 - Coexistence: both libraries install `libpng16.so.16`, so one replaces the
   other; no side-by-side.

@@ -16,6 +16,6 @@
 # Format: <test-id> <reason>
 # Example:
 #   test-block-a ABI-004: limits trip at different counts
-#   test-block-b TODO(#15): encoding not yet implemented
+#   test-block-b TODO(#n): encoding not yet implemented
 
 # The list is empty: every test block passes.

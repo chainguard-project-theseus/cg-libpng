@@ -1,8 +1,8 @@
 # shellcheck shell=sh
 # shellcheck disable=SC2154 # ref_lib is the caller's
 # ci/fence.sh: the fence around a consumer run. Sourced by ci/consumers.sh,
-# never run, after ci/lib.sh; the caller sets ref_lib, the reference library
-# (Wolfi's, /usr/lib/libpng16.so.16).
+# never run, after ci/lib.sh; the caller sets ref_lib, the reference
+# library's absolute path (Wolfi's, /usr/lib/libpng16.so.16).
 #
 # A consumer test counts only if the consumer ran on cg-libpng's library.
 # LD_LIBRARY_PATH does not make it so: Wolfi's libpng is installed in
@@ -26,8 +26,8 @@
 # (tests/consumers/README.md says how a run.sh rules that out).
 #
 # Before the runs, ci/consumers.sh proves the fence once (fence_probe): a
-# program that needs libpng16.so.16, run inside it with an empty environment,
-# must trip.
+# program that needs libpng16.so.16, run inside it with an empty environment
+# (but for PWD), must trip.
 
 # The exit status of a process the tripwire stopped.
 FENCE_STATUS=86
@@ -58,8 +58,9 @@ fence_archives() {
 
 # fence_build DIR: make DIR afresh with the tripwire (DIR/$SONAME and
 # DIR/tripwire.a), the record file DIR/tripped (world-writable, so a process
-# that changed its user records too) and the probe. The status is whether
-# everything built.
+# that changed its user records too) and the probe, with its link DIR/ref
+# to the reference library's directory. The status is whether everything
+# built.
 fence_build() {
   rm -rf "$1"
   mkdir -p "$1"
@@ -129,17 +130,31 @@ EOF
   ld -r -o "$_dir/member.o" "$_dir/tripwire.o" "$_dir/stubs.o" || return 1
   ar rcs "$_dir/tripwire.a" "$_dir/member.o" || return 1
   # The probe: needs the reference library by its SONAME, and finds it where
-  # it is installed.
+  # it is installed, through DIR/ref, a link to that directory: the probe's
+  # search path is $ORIGIN/ref, where the loader puts the probe's own
+  # directory for $ORIGIN. The directory's name is not written there, since
+  # not every name can be: a comma in it ends the -Wl option that carries
+  # it, and a colon ends the search path's entry. The link names the
+  # directory as ref_lib does, an absolute path, so the system takes both
+  # for the same place, through any link and ".." in the name.
   printf 'int main(void) { return 0; }\n' > "$_dir/probe.c"
+  ln -s "$(dirname "$ref_lib")" "$_dir/ref" || return 1
+  # shellcheck disable=SC2016 # $ORIGIN is the loader's
   cc -o "$_dir/probe" "$_dir/probe.c" -Wl,--no-as-needed "$ref_lib" \
-    -Wl,-rpath,"$(dirname "$ref_lib")" || return 1
+    -Xlinker -rpath -Xlinker '$ORIGIN/ref' || return 1
 }
 
-# fence_exec DIR COMMAND...: exec COMMAND under bwrap, in a mount and pid
-# namespace where each of fence_files is DIR's tripwire and each of
-# fence_archives its static archive. The rest of the file system, /dev
-# included, is the caller's.
+# fence_exec [--clearenv] DIR COMMAND...: exec COMMAND under bwrap, in a
+# mount and pid namespace where each of fence_files is DIR's tripwire and
+# each of fence_archives its static archive. The rest of the file system,
+# /dev included, is the caller's. With --clearenv, bwrap empties COMMAND's
+# environment, but for PWD, which bwrap sets (bubblewrap 0.5.0 or later).
 fence_exec() {
+  _clearenv=
+  if [ "$1" = --clearenv ]; then
+    _clearenv=yes
+    shift
+  fi
   _trip=$(cd "$1" && pwd)
   shift
   _k=$#
@@ -147,6 +162,7 @@ fence_exec() {
   # left behind with it, so none runs on after the record is read. --proc
   # /proc: a /proc whose pids are the namespace's.
   set -- "$@" bwrap --dev-bind / / --unshare-pid --proc /proc --die-with-parent
+  [ -z "$_clearenv" ] || set -- "$@" --clearenv
   _files=$(fence_files)
   _archives=$(fence_archives)
   _ifs=$IFS
@@ -176,7 +192,15 @@ fence_exec() {
 fence_probe() {
   _dir=$(cd "$1" && pwd)
   _rc=0
-  (fence_exec "$_dir" env -i "$_dir/probe") > "$_dir/probe.log" 2>&1 || _rc=$?
+  # bwrap empties the probe's environment and starts the probe by its
+  # absolute path, with nothing between them inside the namespace.
+  # Not through env -i: env reads its arguments up to the command's name
+  # as NAME=VALUE wherever they have a =, so a probe whose path has one
+  # would be taken for one more variable, and env would start nothing and
+  # exit 0; and env itself would be looked up inside the namespace. Not
+  # through a shell that becomes the probe, as ci/sanitize.sh does: a
+  # shell that links the reference library would trip before the probe.
+  (fence_exec --clearenv "$_dir" "$_dir/probe") > "$_dir/probe.log" 2>&1 || _rc=$?
   if [ "$_rc" != "$FENCE_STATUS" ]; then
     echo "the fence did not stop a process with an empty environment from loading $ref_lib: exit $_rc, not $FENCE_STATUS ($(head -c 300 "$_dir/probe.log" | tr '\n' ' '))"
   elif [ "$(wc -l < "$_dir/tripped" | tr -d ' ')" != 1 ] ||

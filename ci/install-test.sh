@@ -9,12 +9,21 @@
 # value:
 #   - scripts/build.sh leaves target/release/ with the library and exactly
 #     the links LINK_NAMES names, each a symlink to the full soname;
+#   - the library exports the fixture's API and not its other function: the
+#     link step applied the version script;
 #   - scripts/install.sh installs the same set under DESTDIR;
 #   - ci/install-check.sh passes and prints PASS for each link.
+# The same holds in a copy of the tree under a directory with a comma in
+# its name: the version script's path, which holds the checkout's, reaches
+# the linker whole (#928).
+# A relative TMPDIR of the caller's is read from the directory the test is
+# started in, so the test passes under one as it does under the absolute
+# path of the same directory: it starts itself once more with TMPDIR=., and
+# that run has to pass every case and leave nothing behind.
 # A fake apk on PATH reports no package installed, so ci/install-check.sh
 # does not compare the fixture's install with Wolfi's libpng: it fails a
 # header or library Wolfi's packages install that the fixture lacks.
-# An empty COMPAT_LINKS gives the SONAME and development links only (#10).
+# An empty COMPAT_LINKS gives the SONAME and development links only.
 # Then, with a fake apk that reports Wolfi's packages installed and lists
 # the fixture's library files with libpng-dev's pkg-config files and
 # config script: the planted tree with libpng's templates (pkgconfig/)
@@ -38,6 +47,20 @@ set -eu
 
 . "$(dirname "$0")/lib.sh"
 
+# A relative TMPDIR is made absolute, for this test and for what it starts:
+# the directory the test is started in goes before it. The planted tree is
+# made under TMPDIR, and scripts/install.sh runs from that tree, where a
+# relative path names another place: a relative DESTDIR is not where the
+# test then looks. Nothing else in the path changes, so the test runs as it
+# does under that absolute path.
+case ${TMPDIR:-/} in
+  /*) ;;
+  *)
+    TMPDIR=$PWD/$TMPDIR
+    export TMPDIR
+    ;;
+esac
+
 plant=$(mktemp -d)
 trap 'rm -rf "$plant"' EXIT
 mkdir -p "$plant/ci" "$plant/scripts" "$plant/src"
@@ -46,7 +69,9 @@ cp "$REPO_ROOT/ci/install-check.sh" "$plant/ci/"
 mkdir -p "$plant/bin"
 printf '#!/bin/sh\nexit 1\n' > "$plant/bin/apk"
 chmod +x "$plant/bin/apk"
-echo 'int fixture_ping(void) { return 0; }' > "$plant/src/fixture.c"
+# fixture_ping is the API. The version script keeps hidden_helper out of
+# the exports, so a library that exports it was linked without the script.
+printf 'int fixture_ping(void) { return 0; }\nint hidden_helper(void) { return 1; }\n' > "$plant/src/fixture.c"
 printf '{\n  global: fixture_*;\n  local: *;\n};\n' > "$plant/scripts/symbols.map"
 # The build: the fixture staticlib where cargo would put the FFI crate's,
 # then the real link step.
@@ -75,45 +100,53 @@ links() {
   done | sort
 }
 
-# check NAME COMPAT WANT: in the planted tree with COMPAT_LINKS=COMPAT, the
-# build and the install hold the library and the links WANT (one name per
-# line, sorted), and ci/install-check.sh passes with a PASS line for each.
+# check NAME COMPAT WANT [TREE]: in the planted tree TREE ($plant without
+# one) with COMPAT_LINKS=COMPAT, the build and the install hold the library
+# and the links WANT (one name per line, sorted), the built library exports
+# fixture_ping alone, and ci/install-check.sh passes with a PASS line for
+# each link.
 check() {
-  _name=$1 _compat=$2 _want=$3
-  rm -rf "$plant/target" "$plant/dest"
+  _name=$1 _compat=$2 _want=$3 _tree=${4:-$plant}
+  rm -rf "$_tree/target" "$_tree/dest"
   sed -e 's/^FFI_CRATE=.*/FFI_CRATE=fixture-capi/' \
     -e 's/^SONAME=.*/SONAME=libfixture.so.1/' \
     -e 's/^SONAME_FULL=.*/SONAME_FULL=libfixture.so.1.0.0/' \
     -e "s/^COMPAT_LINKS=.*/COMPAT_LINKS=\"$_compat\"/" \
-    "$REPO_ROOT/ci/lib.sh" > "$plant/ci/lib.sh"
+    "$REPO_ROOT/ci/lib.sh" > "$_tree/ci/lib.sh"
 
   _rc=0
-  _out=$(cd "$plant" && unset CARGO_TARGET_DIR && DESTDIR="$plant/dest" sh scripts/install.sh 2>&1) || _rc=$?
+  _out=$(cd "$_tree" && unset CARGO_TARGET_DIR && DESTDIR="$_tree/dest" sh scripts/install.sh 2>&1) || _rc=$?
   if [ "$_rc" -ne 0 ]; then
     fail "install: $_name: scripts/install.sh exited $_rc"
     printf '%s\n' "$_out" | sed 's/^/  /'
     return
   fi
   for _where in target/release dest/usr/lib; do
-    _got=$(links "$plant/$_where")
+    _got=$(links "$_tree/$_where")
     # The install also has libpng-dev's libpng.so, which points at the
     # development link, not at the file (ci/lib.sh, COMPAT_LINKS).
     _expect=$_want
     if [ "$_where" = dest/usr/lib ]; then
       _expect=$(printf '%s\nother:libpng.so\n' "$_want" | sort)
-      if [ "$(readlink "$plant/$_where/libpng.so" 2>/dev/null)" != libfixture.so ]; then
+      if [ "$(readlink "$_tree/$_where/libpng.so" 2>/dev/null)" != libfixture.so ]; then
         fail "install: $_name: $_where/libpng.so does not point at libfixture.so"
       fi
     fi
-    if [ "$_got" = "$_expect" ] && [ -f "$plant/$_where/libfixture.so.1.0.0" ]; then
+    if [ "$_got" = "$_expect" ] && [ -f "$_tree/$_where/libfixture.so.1.0.0" ]; then
       pass "install: $_name: $_where holds the library and its links"
     else
       fail "install: $_name: $_where: got = '$(printf '%s' "$_got" | tr '\n' ' ')', want = '$(printf '%s' "$_expect" | tr '\n' ' ')'"
     fi
   done
+  _exports=$(exports_of "$_tree/target/release/libfixture.so.1.0.0" | paste -sd ' ' -)
+  if [ "$_exports" = fixture_ping ]; then
+    pass "install: $_name: the library exports what the version script lets through"
+  else
+    fail "install: $_name: exports: got = '$_exports', want = 'fixture_ping'"
+  fi
 
   _rc=0
-  _out=$(cd "$plant" && unset CARGO_TARGET_DIR && PATH="$plant/bin:$PATH" sh ci/install-check.sh 2>&1) || _rc=$?
+  _out=$(cd "$_tree" && unset CARGO_TARGET_DIR && PATH="$plant/bin:$PATH" sh ci/install-check.sh 2>&1) || _rc=$?
   _missing=
   for _l in $_want; do
     printf '%s\n' "$_out" | grep -qF "PASS usr/lib/$_l -> libfixture.so.1.0.0" || _missing="$_missing $_l"
@@ -220,6 +253,15 @@ check "a compatibility link" "libfixture.so.1.0" \
   "$(printf '%s\n' libfixture.so libfixture.so.1 libfixture.so.1.0)"
 check "COMPAT_LINKS repeating the SONAME and naming the file" \
   "libfixture.so.1 libfixture.so.1.0.0" "$(printf '%s\n' libfixture.so libfixture.so.1)"
+echo "=== the same scripts in a checkout whose path holds a comma ==="
+# The compiler splits a -Wl option at each comma, so the link step must not
+# write the version script's path, which holds the checkout's, into one.
+comma="$plant/co,mma"
+mkdir "$comma"
+cp -R "$plant/ci" "$plant/scripts" "$plant/src" "$comma/"
+check "a comma in the checkout's path" "" \
+  "$(printf '%s\n' libfixture.so libfixture.so.1)" "$comma"
+
 check_dev "libpng's templates" 1
 check_dev "no templates" 0
 
@@ -397,6 +439,36 @@ if grep -qxF "prefix=$amp" "$plant/amp$amp/lib/pkgconfig/libpng16.pc" 2> /dev/nu
   pass "install: --prefix $amp reaches libpng16.pc and libpng16-config as given"
 else
   fail "install: --prefix $amp: the generated files say $(grep -h '^prefix=' "$plant/amp$amp/lib/pkgconfig/libpng16.pc" "$plant/amp$amp/bin/libpng16-config" 2> /dev/null | tr '\n' ' ')"
+fi
+
+# The rule for a relative TMPDIR, at this test's start. Without it, the
+# planted tree is made under a relative path, the DESTDIR the test hands to
+# scripts/install.sh names a place below that tree, and the dest/usr/lib
+# cases above fail. So the test starts itself once, from a directory of
+# its own and with TMPDIR=., and that run has to pass every case, the last
+# one above among them, and leave nothing behind. The run the test starts
+# has INSTALL_TEST_NESTED set and starts none.
+# Whether that run passed is its exit status, which is finish's
+# (ci/lib.sh). Its output can hold paths under the caller's TMPDIR, where
+# a name can hold a line of any text, so its lines are not counted. The
+# one line looked for is the last case's PASS line, whole: a name can add
+# that line and cannot take it away.
+if [ -z "${INSTALL_TEST_NESTED:-}" ]; then
+  echo "=== ci/install-test.sh under a relative TMPDIR ==="
+  mkdir "$plant/nested"
+  nested_rc=0
+  nested_out=$(cd "$plant/nested" && TMPDIR=. INSTALL_TEST_NESTED=1 sh "$REPO_ROOT/ci/install-test.sh" 2>&1) || nested_rc=$?
+  nested_left=$(ls -A "$plant/nested" | paste -sd ' ' -)
+  nested_last="PASS install: --prefix $amp reaches libpng16.pc and libpng16-config as given"
+  if [ "$nested_rc" -eq 0 ] && [ -z "$nested_left" ] \
+      && printf '%s\n' "$nested_out" | grep -qxF -- "$nested_last"; then
+    pass "install: this test, started with TMPDIR=.: it passes every case and leaves nothing behind"
+  else
+    fail "install: this test, started with TMPDIR=.: got = exit $nested_rc and '$nested_left' left in that run's directory; want = exit 0, the last case's PASS line and nothing left"
+    printf '%s\n' "$nested_out" | sed 's/^/  /'
+  fi
+else
+  skip install-relative-tmpdir "INSTALL_TEST_NESTED is set: a run that this test starts of itself starts none"
 fi
 
 finish

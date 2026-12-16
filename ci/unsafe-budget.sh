@@ -1,7 +1,7 @@
 #!/bin/sh
 # ci/unsafe-budget.sh [--update | --self-test]: the unsafe budget, a
-# ratchet on the production `unsafe {}` blocks of zone F (CONTRIBUTING.md
-# S1). ci/lint-unsafe.sh keeps unsafe inside cg-libpng-capi; this check
+# ratchet on the production `unsafe {}` blocks of zone F (AGENTS.md,
+# Principles, Two zones). ci/lint-unsafe.sh keeps unsafe inside cg-libpng-capi; this check
 # bounds how much of it each file of the fence holds, so a change that
 # adds blocks says so in the tree, not only in review.
 #

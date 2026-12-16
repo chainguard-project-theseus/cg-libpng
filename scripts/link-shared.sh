@@ -41,8 +41,13 @@ fi
 # libgcc_s.so.1, which Wolfi's libpng16.so.16 does not load. On aarch64,
 # libgcc_s.so.1's __init_cpu_features constructor leaves errno at ENOENT,
 # so loading it would change errno before the program's main (#118).
+#
+# The version script's path holds the checkout's, so it reaches the linker
+# as -Xlinker's one argument: the compiler splits a -Wl option at each
+# comma, and a comma in that path would end the option there. The -Wl
+# options carry the SONAME or a fixed word, and no path (#928).
 cc -shared -o "$RELEASE_DIR/$SONAME_FULL" \
-  -Wl,-soname,"$SONAME" -Wl,--version-script="$map" -Wl,--no-undefined \
+  -Wl,-soname,"$SONAME" -Xlinker "--version-script=$map" -Wl,--no-undefined \
   -Wl,--gc-sections -static-libgcc \
   -Wl,--whole-archive "$archive" -Wl,--no-whole-archive \
   -Wl,--as-needed -lz -lutil -lrt -lpthread -lm -ldl

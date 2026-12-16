@@ -185,6 +185,11 @@ else
 fi
 rm -rf "$work"
 mkdir -p "$work/run" "$work/logs"
+# The programs find the library through lib, a link beside them to $libdir,
+# with the search path $ORIGIN/lib: the directory's name is written into no
+# -Wl option (a comma ends it) and no search path (a colon ends the entry).
+ln -s "$libdir" "$work/lib"
+ln -s "$libdir" "$work/run/lib"
 
 # The zlib the tests run on. pngtest-all runs pngtest --strict, which
 # writes each input again and fails when the bytes differ
@@ -208,7 +213,7 @@ int main(void) {
   return 0;
 }
 EOF
-if ! cc -o "$work/zlib" "$work/zlib.c" -Wl,-rpath,"$libdir" -lz -ldl \
+if ! cc -o "$work/zlib" "$work/zlib.c" -Xlinker -rpath -Xlinker '$ORIGIN/lib' -lz -ldl \
      >"$work/logs/zlib.log" 2>&1; then
   fail "no zlib to link the tests against (target/upstream/logs/zlib.log): the image provides none"
   exit 1
@@ -222,7 +227,10 @@ $zlib_found
 EOF
 zlib_what="libz.so.1 is $zlib_path, zlib $zlib_runtime (headers $zlib_headers)"
 if command -v apk >/dev/null 2>&1; then
-  zlib_owner=$(apk info --who-owns "$zlib_path" 2>/dev/null | sed -n 's/.* is owned by //p')
+  # The loader names the file through the lib link when the library is found
+  # by $ORIGIN/lib (reference mode), so resolve it before asking apk.
+  zlib_real=$(readlink -f "$zlib_path" 2>/dev/null || printf '%s' "$zlib_path")
+  zlib_owner=$(apk info --who-owns "$zlib_real" 2>/dev/null | sed -n 's/.* is owned by //p')
   if [ -z "$zlib_owner" ]; then
     fail "$zlib_what, which no installed package owns: the tests run on the zlib the image provides"
     exit 1
@@ -240,23 +248,41 @@ fi
 # port's headers are the vendored include/, which ci/header-check.sh
 # pins; the reference's are its own, in /usr/include.
 cat >"$work/version.c" <<'EOF'
+#define _GNU_SOURCE
+#include <dlfcn.h>
 #include <png.h>
 #include <stdio.h>
 #include <string.h>
 int main(void) {
+  Dl_info info;
+  void *f = dlsym(RTLD_DEFAULT, "png_get_libpng_ver");
+  if (f == NULL || !dladdr(f, &info) || info.dli_fname == NULL) return 2;
+  printf("%s\n", info.dli_fname);
   printf("headers %s, library %s\n", PNG_LIBPNG_VER_STRING, png_get_libpng_ver(NULL));
   return strcmp(PNG_LIBPNG_VER_STRING, png_get_libpng_ver(NULL)) != 0;
 }
 EOF
-if ! cc -I "$incdir" -o "$work/version" "$work/version.c" \
-     -L"$libdir" -l:"$SONAME" -Wl,-rpath,"$libdir" -lz -lm >"$work/logs/version.log" 2>&1; then
+if ! cc -I "$incdir" -o "$work/run/version" "$work/version.c" \
+     -L"$libdir" -l:"$SONAME" -Xlinker -rpath -Xlinker '$ORIGIN/lib' -lz -lm -ldl >"$work/logs/version.log" 2>&1; then
   fail "could not build the header/library version probe (target/upstream/logs/version.log)"
   exit 1
 fi
-if versions=$("$work/version"); then
+if probe=$("$work/run/version"); then
+  versions=$(printf '%s\n' "$probe" | sed -n 2p)
   pass "$versions"
 else
-  fail "the headers in $incdir and the library in $libdir differ: $versions"
+  fail "the headers in $incdir and the library in $libdir differ: $probe"
+  exit 1
+fi
+# The library the programs load is the one under test: the probe sits in
+# run/ and finds the library through run/lib, as the programs do, and the
+# file that serves png_get_libpng_ver is $libdir/$SONAME, not a libpng the image installs in
+# a system directory that the loader falls back to.
+png_loaded=$(printf '%s\n' "$probe" | sed -n 1p)
+if [ "$(readlink -f "$png_loaded")" = "$(readlink -f "$libdir/$SONAME")" ]; then
+  pass "the programs load $SONAME from $libdir"
+else
+  fail "the programs load $SONAME from $png_loaded, not from $libdir"
   exit 1
 fi
 
@@ -268,7 +294,7 @@ build_program() {
   if cc -O2 -w -DPNG_FREESTANDING_TESTS -I "$incdir" \
        -I "$src/contrib/visupng" \
        -o "$work/run/$1" "$src/$2" \
-       -L"$libdir" -l:"$SONAME" -Wl,-rpath,"$libdir" -lz -lm \
+       -L"$libdir" -l:"$SONAME" -Xlinker -rpath -Xlinker '$ORIGIN/lib' -lz -lm \
        >"$work/logs/build-$1.log" 2>&1; then
     pass "built $1"
   else

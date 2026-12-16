@@ -26,7 +26,7 @@
 #     final package names (step 2).
 #   - Version scheme: package.version is cg-libpng's own version, the
 #     workspace crates'. melange's automatic provides are off, since they
-#     would carry that version (so-ver:libpng16.so.16=0.1.1-r0); the
+#     would carry that version (so-ver:libpng16.so.16=0.1.2-r0); the
 #     packages provide so:libpng16.so.16=16 and the names they stand in for
 #     at libpng's version, with provider-priority 200 and replaces so that
 #     they win the choice and own the paths. The library package writes no
@@ -67,7 +67,7 @@
 #      needs cg-libpng.
 package:
   name: cg-libpng
-  version: "0.1.1"
+  version: "0.1.2"
   epoch: 0
   description: A memory-safe libpng16.so.16 in Rust, a drop-in replacement for the library of libpng 1.6.59
   copyright:
